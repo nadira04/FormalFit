@@ -5,7 +5,7 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/$/, "");
 
-const LatestCollections = () => {
+const LatestCollections = ({ onProductClick }) => {
   const [products, setProducts] = useState([]);
   const [category, setCategory] = useState("All");
   const [loading, setLoading] = useState(true);
@@ -85,7 +85,11 @@ const LatestCollections = () => {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 gap-y-6">
           {filteredProducts.map((item) => (
-            <div key={item._id || item.id} className="text-gray-700 cursor-pointer">
+            <div
+              key={item._id || item.id}
+              onClick={() => onProductClick(item)}
+              className="text-gray-700 cursor-pointer"
+            >
               <div className="overflow-hidden bg-gray-100 rounded-sm">
                 <img
                   src={item.image}

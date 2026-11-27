@@ -34,6 +34,39 @@ const productSchema = new mongoose.Schema(
             trim: true
         },
 
+        hasSizes: {
+            type: Boolean,
+            default: false
+        },
+
+        sizes: [
+            {
+                size: {
+                    type: String,
+                    enum: ["S", "M", "L", "XL", "XXL", "39", "40", "41", "42", "43"],
+                    required: true
+                },
+                stockQuantity: {
+                    type: Number,
+                    default: 0,
+                    min: 0,
+                    validate: {
+                        validator: Number.isInteger,
+                        message: "Stock quantity must be a whole number"
+                    }
+                },
+                soldQuantity: {
+                    type: Number,
+                    default: 0,
+                    min: 0,
+                    validate: {
+                        validator: Number.isInteger,
+                        message: "Sold quantity must be a whole number"
+                    }
+                }
+            }
+        ],
+
         stockQuantity: {
             type: Number,
             required: true,

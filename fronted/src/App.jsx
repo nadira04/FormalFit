@@ -10,6 +10,7 @@ import Dashboard from "./components/Dashboard";
 import Collection from "./components/Collection";
 import About from "./components/About";
 import Contact from "./components/Contact";
+import ProductDetails from "./components/ProductDetails";
 
 function App() {
   const [authMode, setAuthMode] = useState(null);
@@ -17,6 +18,10 @@ function App() {
   const [currentPage, setCurrentPage] = useState("home");
   const [searchTerm, setSearchTerm] = useState("");
   const [showSearch, setShowSearch] = useState(false);
+
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [productReturnPage, setProductReturnPage] = useState("home");
+  const [pendingOrder, setPendingOrder] = useState(null);
 
   const [isLoggedIn, setIsLoggedIn] = useState(
     () => !!localStorage.getItem("token")
@@ -40,6 +45,7 @@ function App() {
   const navigateTo = (page) => {
     setCurrentPage(page);
     setShowDashboard(false);
+    setSelectedProduct(null);
 
     if (page !== "collection") {
       setShowSearch(false);
@@ -49,10 +55,40 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleProductClick = (product) => {
+    setProductReturnPage(currentPage);
+    setSelectedProduct(product);
+    setCurrentPage("product");
+    setShowDashboard(false);
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleProductBack = () => {
+    setSelectedProduct(null);
+    setCurrentPage(productReturnPage);
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleOrderNow = (orderDetails) => {
+    setPendingOrder(orderDetails);
+
+    if (!isLoggedIn) {
+      setAuthMode("login");
+      return;
+    }
+
+    showToast(
+      "Product selected. Checkout will be available in the next step."
+    );
+  };
+
   const handleSearchClick = () => {
     setCurrentPage("collection");
     setShowDashboard(false);
     setShowSearch(true);
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -61,8 +97,14 @@ function App() {
     setUser(userData);
     setShowDashboard(false);
     setAuthMode(null);
+
     localStorage.setItem("user", JSON.stringify(userData));
-    showToast("Login successful");
+
+    if (pendingOrder) {
+      showToast("Login successful. Your selected product is ready for checkout.");
+    } else {
+      showToast("Login successful");
+    }
   };
 
   const handleLogout = () => {
@@ -73,6 +115,8 @@ function App() {
     setUser(null);
     setShowDashboard(false);
     setCurrentPage("home");
+    setSelectedProduct(null);
+    setPendingOrder(null);
 
     showToast("Logged out successfully");
   };
@@ -88,13 +132,22 @@ function App() {
     }
 
     switch (currentPage) {
+      case "product":
+        return selectedProduct ? (
+          <ProductDetails
+            product={selectedProduct}
+            onBack={handleProductBack}
+            onOrderNow={handleOrderNow}
+          />
+        ) : null;
+
       case "collection":
         return (
           <Collection
             searchTerm={searchTerm}
             setSearchTerm={setSearchTerm}
             showSearch={showSearch}
-            showToast={showToast}
+            onProductClick={handleProductClick}
           />
         );
 
@@ -108,7 +161,11 @@ function App() {
         return (
           <>
             <Hero />
-            <LatestCollections />
+
+            <LatestCollections
+              onProductClick={handleProductClick}
+            />
+
             <Features
               isLoggedIn={isLoggedIn}
               onLoginClick={() => setAuthMode("login")}
@@ -134,7 +191,9 @@ function App() {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
         onSearchClick={handleSearchClick}
-        onCartClick={() => showToast("Cart feature is not implemented yet", "error")}
+        onCartClick={() =>
+          showToast("Cart feature is not implemented yet", "error")
+        }
       />
 
       <main>{renderPage()}</main>
@@ -153,7 +212,9 @@ function App() {
 
       {toast && (
         <div className={`toast-message ${toast.type}`}>
-          <span>{toast.type === "success" ? "✓" : "✕"}</span>
+          <span>
+            {toast.type === "success" ? "✓" : "✕"}
+          </span>
           <p>{toast.message}</p>
         </div>
       )}

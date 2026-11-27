@@ -5,7 +5,7 @@ const API_URL = (
     import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/$/, "");
 
-const Collection = ({ searchTerm, setSearchTerm, showSearch }) => {
+const Collection = ({ searchTerm, setSearchTerm, showSearch, onProductClick }) => {
     const [products, setProducts] = useState([]);
     const [category, setCategory] = useState("All");
     const [loading, setLoading] = useState(true);
@@ -79,8 +79,8 @@ const Collection = ({ searchTerm, setSearchTerm, showSearch }) => {
                         key={item}
                         onClick={() => setCategory(item)}
                         className={`rounded-full border px-4 py-2 text-sm ${category === item
-                                ? "border-black bg-black text-white"
-                                : "border-gray-300 hover:border-pink-500"
+                            ? "border-black bg-black text-white"
+                            : "border-gray-300 hover:border-pink-500"
                             }`}
                     >
                         {item}
@@ -101,7 +101,8 @@ const Collection = ({ searchTerm, setSearchTerm, showSearch }) => {
                     {filteredProducts.map((product) => (
                         <article
                             key={product._id}
-                            className="overflow-hidden border border-gray-100 transition hover:shadow-lg"
+                            onClick={() => onProductClick(product)}
+                            className="overflow-hidden border border-gray-100 transition hover:shadow-lg cursor-pointer"
                         >
                             <div className="aspect-[3/4] bg-gray-100">
                                 <img
