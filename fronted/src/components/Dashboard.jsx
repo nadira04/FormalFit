@@ -3,6 +3,27 @@ import React, { useCallback, useEffect, useState } from "react";
 const API_URL = (
     import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
+const getAvailableSizes = (category) => {
+    const normalizedCategory = category?.trim().toLowerCase();
+
+    const clothingCategories = [
+        "clothing",
+        "shirts",
+        "trousers",
+        "suits",
+        "women's clothing"
+    ];
+
+    if (normalizedCategory === "shoes") {
+        return ["39", "40", "41", "42", "43"];
+    }
+
+    if (clothingCategories.includes(normalizedCategory)) {
+        return ["S", "M", "L", "XL", "XXL"];
+    }
+
+    return [];
+};
 
 const emptyProductForm = {
     name: "",
@@ -11,8 +32,17 @@ const emptyProductForm = {
     currency: "USD",
     category: "",
     image: "",
-    stockQuantity: ""
+    stockQuantity: "",
+    hasSizes: false,
+    sizes: [
+        { size: "S", stockQuantity: "0" },
+        { size: "M", stockQuantity: "0" },
+        { size: "L", stockQuantity: "0" },
+        { size: "XL", stockQuantity: "0" },
+        { size: "XXL", stockQuantity: "0" }
+    ]
 };
+
 
 const emptyRoleForm = {
     id: "",
@@ -608,6 +638,7 @@ const Dashboard = ({ user, onBack }) => {
 
         window.URL.revokeObjectURL(url);
     };
+
     const saveProduct = async (event) => {
         event.preventDefault();
         setProductSaving(true);
@@ -616,13 +647,25 @@ const Dashboard = ({ user, onBack }) => {
 
         try {
             const editing = Boolean(editingProductId);
+
+            const formattedSizes = productForm.sizes.map((item) => ({
+                size: item.size,
+                stockQuantity: Number(item.stockQuantity)
+            }));
+
             const payload = {
                 ...productForm,
                 price: Number(productForm.price),
-                stockQuantity: Number(productForm.stockQuantity)
+                hasSizes: productForm.hasSizes,
+                stockQuantity: productForm.hasSizes
+                    ? formattedSizes.reduce(
+                        (total, item) => total + item.stockQuantity,
+                        0
+                    )
+                    : Number(productForm.stockQuantity),
+                sizes: productForm.hasSizes ? formattedSizes : []
             };
 
-            console.log("Product Update Payload:", payload);
             const response = await fetch(
                 editing
                     ? `${API_URL}/api/products/${editingProductId}`
@@ -659,6 +702,7 @@ const Dashboard = ({ user, onBack }) => {
         }
     };
 
+
     const editProduct = (product) => {
         setEditingProductId(product._id);
 
@@ -669,14 +713,27 @@ const Dashboard = ({ user, onBack }) => {
             currency: product.currency || "USD",
             category: product.category || "",
             image: product.image || "",
-            stockQuantity: String(product.stockQuantity ?? 0)
+            stockQuantity: String(product.stockQuantity ?? 0),
+            hasSizes: Boolean(
+                product.hasSizes || product.sizes?.length
+            ),
+
+            sizes: getAvailableSizes(product.category).map((size) => {
+                const existingSize = (product.sizes || []).find(
+                    (item) => item.size === size
+                );
+
+                return {
+                    size,
+                    stockQuantity: String(existingSize?.stockQuantity ?? 0)
+                };
+            })
         });
 
         setError("");
         setNotice("");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
-
     const removeProduct = async (product) => {
         const confirmed = window.confirm(
             `Delete "${product.name}"?\n\nThis action cannot be undone.`
@@ -952,10 +1009,10 @@ const Dashboard = ({ user, onBack }) => {
                                                             <select
                                                                 value={selectedRole}
                                                                 disabled={isSelf || userSaving}
-                                                                onChange={(event) =>
+                                                                onChange={(e) =>
                                                                     setUserRoleSelections((previous) => ({
                                                                         ...previous,
-                                                                        [listedUser._id]: event.target.value
+                                                                        [listedUser._id]: e.target.value
                                                                     }))
                                                                 }
                                                                 className="w-40 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100"
@@ -1718,11 +1775,12 @@ const Dashboard = ({ user, onBack }) => {
                                                 <input
                                                     value={productForm.name}
                                                     onChange={(e) =>
-                                                        setProductForm({
-                                                            ...productForm,
+                                                        setProductForm((previous) => ({
+                                                            ...previous,
                                                             name: e.target.value
-                                                        })
+                                                        }))
                                                     }
+                                                    placeholder="Enter product name"
                                                     required
                                                     className={inputClass}
                                                 />
@@ -1732,13 +1790,21 @@ const Dashboard = ({ user, onBack }) => {
                                                 Category
                                                 <input
                                                     value={productForm.category}
-                                                    onChange={(e) =>
-                                                        setProductForm({
-                                                            ...productForm,
-                                                            category: e.target.value
-                                                        })
-                                                    }
-                                                    placeholder="e.g. Shirts, Trousers, Suits"
+                                                    onChange={(e) => {
+                                                        const category = e.target.value;
+                                                        const availableSizes = getAvailableSizes(category);
+
+                                                        setProductForm((previous) => ({
+                                                            ...previous,
+                                                            category,
+                                                            hasSizes: availableSizes.length > 0,
+                                                            sizes: availableSizes.map((size) => ({
+                                                                size,
+                                                                stockQuantity: "0"
+                                                            }))
+                                                        }));
+                                                    }}
+                                                    placeholder="e.g. Shirts, Trousers, Suits, Shoes"
                                                     required
                                                     className={inputClass}
                                                 />
@@ -1808,27 +1874,72 @@ const Dashboard = ({ user, onBack }) => {
                                             </label>
                                         </div>
 
-                                        <label className="block text-sm font-medium">
-                                            Stock Quantity
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                step="1"
-                                                value={productForm.stockQuantity}
-                                                onChange={(e) =>
-                                                    setProductForm({
-                                                        ...productForm,
-                                                        stockQuantity: e.target.value
-                                                    })
-                                                }
-                                                placeholder="Enter available quantity"
-                                                required
-                                                className={inputClass}
-                                            />
-                                            <span className="mt-1 block text-xs text-gray-500">
-                                                Enter the total number of available products.
-                                            </span>
-                                        </label>
+
+                                        {productForm.hasSizes ? (
+                                            <div className="space-y-3">
+                                                <p className="text-sm font-medium">Available Stock by Size</p>
+
+                                                {productForm.sizes.map((item, index) => (
+                                                    <label key={item.size} className="block text-sm font-medium">
+                                                        Size {item.size}
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            step="1"
+                                                            value={item.stockQuantity}
+                                                            onChange={(e) => {
+                                                                const updatedSizes = productForm.sizes.map((item, i) =>
+                                                                    i === index
+                                                                        ? { ...item, stockQuantity: e.target.value }
+                                                                        : item
+                                                                );
+
+                                                                setProductForm({
+                                                                    ...productForm,
+                                                                    sizes: updatedSizes
+                                                                });
+
+
+                                                            }}
+                                                            placeholder={`Enter stock for ${item.size}`}
+                                                            required
+                                                            className={inputClass}
+                                                        />
+                                                    </label>
+                                                ))}
+
+                                                <p className="text-xs text-gray-500">
+                                                    Total Stock: {
+                                                        productForm.sizes.reduce(
+                                                            (total, item) => total + (Number(item.stockQuantity) || 0),
+                                                            0
+                                                        )
+                                                    }
+                                                </p>
+                                            </div>
+                                        ) : (
+                                            <label className="block text-sm font-medium">
+                                                Stock Quantity
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="1"
+                                                    value={productForm.stockQuantity}
+                                                    onChange={(e) =>
+                                                        setProductForm({
+                                                            ...productForm,
+                                                            stockQuantity: e.target.value
+                                                        })
+                                                    }
+                                                    placeholder="Enter available quantity"
+                                                    required
+                                                    className={inputClass}
+                                                />
+                                                <span className="mt-1 block text-xs text-gray-500">
+                                                    Enter the total number of available products.
+                                                </span>
+                                            </label>
+                                        )}
 
                                         <label className="block text-sm font-medium">
                                             Product Image URL
@@ -1990,18 +2101,47 @@ const Dashboard = ({ user, onBack }) => {
                                                                 {product.price}
                                                             </td>
 
+
                                                             <td className="px-4 py-3">
-                                                                <div className="flex flex-col gap-2">
-                                                                    <span className="font-medium">
-                                                                        {product.stockQuantity ?? 0} pcs
+                                                                <div className="flex flex-col gap-3">
+
+                                                                    {/* Total Stock */}
+                                                                    <span className="font-semibold">
+                                                                        {product.stockQuantity ?? 0} pcs Total
                                                                     </span>
 
+                                                                    {/* Size Wise Stock */}
+                                                                    {product.sizes?.length > 0 && (
+                                                                        <div>
+                                                                            <p className="mb-2 text-xs font-medium text-gray-500">
+                                                                                Available by Size
+                                                                            </p>
+
+                                                                            <div className="flex flex-wrap gap-1.5">
+                                                                                {product.sizes.map((item) => (
+                                                                                    <span
+                                                                                        key={item.size}
+                                                                                        className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${item.stockQuantity === 0
+                                                                                                ? "bg-red-100 text-red-700"
+                                                                                                : item.stockQuantity <= 2
+                                                                                                    ? "bg-yellow-100 text-yellow-700"
+                                                                                                    : "bg-green-100 text-green-700"
+                                                                                            }`}
+                                                                                    >
+                                                                                        {item.size}: {item.stockQuantity}
+                                                                                    </span>
+                                                                                ))}
+                                                                            </div>
+                                                                        </div>
+                                                                    )}
+
+                                                                    {/* Stock Status */}
                                                                     <span
                                                                         className={`w-fit rounded-full px-2.5 py-1 text-xs font-medium ${(product.stockQuantity ?? 0) === 0
-                                                                            ? "bg-red-100 text-red-700"
-                                                                            : (product.stockQuantity ?? 0) <= 5
-                                                                                ? "bg-yellow-100 text-yellow-700"
-                                                                                : "bg-green-100 text-green-700"
+                                                                                ? "bg-red-100 text-red-700"
+                                                                                : (product.stockQuantity ?? 0) <= 5
+                                                                                    ? "bg-yellow-100 text-yellow-700"
+                                                                                    : "bg-green-100 text-green-700"
                                                                             }`}
                                                                     >
                                                                         {(product.stockQuantity ?? 0) === 0
@@ -2010,8 +2150,10 @@ const Dashboard = ({ user, onBack }) => {
                                                                                 ? "Low Stock"
                                                                                 : "In Stock"}
                                                                     </span>
+
                                                                 </div>
                                                             </td>
+
 
                                                             <td className="px-4 py-3">
                                                                 {product.soldQuantity ?? 0} pcs
