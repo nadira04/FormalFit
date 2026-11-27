@@ -1,9 +1,11 @@
 
 const Product = require("../models/Product");
 
+// Get all products
 const getProducts = async (req, res) => {
     try {
         const products = await Product.find().sort({ createdAt: -1 });
+
         res.json(products);
     } catch (error) {
         console.error("Get products error:", error);
@@ -11,9 +13,18 @@ const getProducts = async (req, res) => {
     }
 };
 
+// Create product
 const createProduct = async (req, res) => {
     try {
-        const { name, description, price, currency, category, image } = req.body;
+        const {
+            name,
+            description,
+            price,
+            currency,
+            category,
+            image,
+            stockQuantity
+        } = req.body;
 
         if (
             !name?.trim() ||
@@ -21,7 +32,9 @@ const createProduct = async (req, res) => {
             price === undefined ||
             price === "" ||
             !category?.trim() ||
-            !image?.trim()
+            !image?.trim() ||
+            stockQuantity === undefined ||
+            stockQuantity === ""
         ) {
             return res.status(400).json({
                 message: "Please provide all required product fields"
@@ -29,11 +42,21 @@ const createProduct = async (req, res) => {
         }
 
         const numericPrice = Number(price);
+        const numericStock = Number(stockQuantity);
         const selectedCurrency = currency || "USD";
 
         if (!Number.isFinite(numericPrice) || numericPrice < 0) {
             return res.status(400).json({
                 message: "Price must be a valid non-negative number"
+            });
+        }
+
+        if (
+            !Number.isInteger(numericStock) ||
+            numericStock < 0
+        ) {
+            return res.status(400).json({
+                message: "Stock quantity must be a valid non-negative whole number"
             });
         }
 
@@ -50,6 +73,8 @@ const createProduct = async (req, res) => {
             currency: selectedCurrency,
             category: category.trim(),
             image: image.trim(),
+            stockQuantity: numericStock,
+            soldQuantity: 0,
             createdBy: req.user._id
         });
 
@@ -57,15 +82,26 @@ const createProduct = async (req, res) => {
             message: "Product created successfully",
             product
         });
+
     } catch (error) {
         console.error("Create product error:", error);
         res.status(500).json({ message: "Server error" });
     }
 };
 
+// Update product
+
 const updateProduct = async (req, res) => {
     try {
-        const { name, description, price, currency, category, image } = req.body;
+        const {
+            name,
+            description,
+            price,
+            currency,
+            category,
+            image,
+            stockQuantity
+        } = req.body;
 
         if (
             !name?.trim() ||
@@ -73,7 +109,9 @@ const updateProduct = async (req, res) => {
             price === undefined ||
             price === "" ||
             !category?.trim() ||
-            !image?.trim()
+            !image?.trim() ||
+            stockQuantity === undefined ||
+            stockQuantity === ""
         ) {
             return res.status(400).json({
                 message: "Please provide all required product fields"
@@ -81,66 +119,93 @@ const updateProduct = async (req, res) => {
         }
 
         const numericPrice = Number(price);
+        const numericStock = Number(stockQuantity);
         const selectedCurrency = currency || "USD";
 
         if (!Number.isFinite(numericPrice) || numericPrice < 0) {
             return res.status(400).json({
-                message: "Price must be a valid non-negative number"
+                message: "Invalid price"
+            });
+        }
+
+        if (!Number.isInteger(numericStock) || numericStock < 0) {
+            return res.status(400).json({
+                message: "Invalid stock quantity"
             });
         }
 
         if (!["USD", "EUR", "GBP", "BDT"].includes(selectedCurrency)) {
             return res.status(400).json({
-                message: "Currency must be USD, EUR, GBP, or BDT"
+                message: "Invalid currency"
+            });
+        }
+        console.log("Received Stock Quantity:", stockQuantity);
+        console.log("Converted Stock Quantity:", numericStock);
+        console.log("Product ID:", req.params.id);
+        const product = await Product.findById(req.params.id);
+
+        if (!product) {
+            return res.status(404).json({
+                message: "Product not found"
             });
         }
 
-        const product = await Product.findByIdAndUpdate(
-            req.params.id,
-            {
-                name: name.trim(),
-                description: description.trim(),
-                price: numericPrice,
-                currency: selectedCurrency,
-                category: category.trim(),
-                image: image.trim()
-            },
-            { new: true, runValidators: true }
-        );
+        product.name = name.trim();
+        product.description = description.trim();
+        product.price = numericPrice;
+        product.currency = selectedCurrency;
+        product.category = category.trim();
+        product.image = image.trim();
+        product.stockQuantity = numericStock;
 
-        if (!product) {
-            return res.status(404).json({ message: "Product not found" });
-        }
+        console.log("Before Save:", product.stockQuantity);
+
+        await product.save();
+
+        console.log("After Save:", product.stockQuantity);
 
         res.json({
             message: "Product updated successfully",
             product
         });
+
     } catch (error) {
         console.error("Update product error:", error);
 
         if (error.name === "CastError") {
-            return res.status(400).json({ message: "Invalid product ID" });
+            return res.status(400).json({
+                message: "Invalid product ID"
+            });
         }
 
-        res.status(500).json({ message: "Server error" });
+        res.status(500).json({
+            message: "Server error"
+        });
     }
 };
 
+// Delete product
 const deleteProduct = async (req, res) => {
     try {
         const product = await Product.findByIdAndDelete(req.params.id);
 
         if (!product) {
-            return res.status(404).json({ message: "Product not found" });
+            return res.status(404).json({
+                message: "Product not found"
+            });
         }
 
-        res.json({ message: "Product deleted successfully" });
+        res.json({
+            message: "Product deleted successfully"
+        });
+
     } catch (error) {
         console.error("Delete product error:", error);
 
         if (error.name === "CastError") {
-            return res.status(400).json({ message: "Invalid product ID" });
+            return res.status(400).json({
+                message: "Invalid product ID"
+            });
         }
 
         res.status(500).json({ message: "Server error" });

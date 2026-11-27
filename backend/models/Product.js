@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const productSchema = new mongoose.Schema(
@@ -34,6 +33,24 @@ const productSchema = new mongoose.Schema(
             required: true,
             trim: true
         },
+
+        stockQuantity: {
+            type: Number,
+            required: true,
+            default: 0,
+            min: 0,
+            validate: {
+                validator: Number.isInteger,
+                message: "Stock quantity must be a whole number"
+            }
+        },
+
+        soldQuantity: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
         createdBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 
 const API_URL = (
-    import.meta.env.VITE_API_URL || "http://localhost:5000"
+    import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
 const emptyProductForm = {
@@ -10,7 +10,8 @@ const emptyProductForm = {
     price: "",
     currency: "USD",
     category: "",
-    image: ""
+    image: "",
+    stockQuantity: ""
 };
 
 const emptyRoleForm = {
@@ -128,10 +129,13 @@ const Dashboard = ({ user, onBack }) => {
         try {
             const data = await apiRequest("/subscribers");
 
+            console.log("Dashboard Subscribers:", data);
+
             setSubscribers(data.subscribers || []);
 
         } catch (error) {
-            throw error;
+            console.error("Subscriber Loading Error:", error);
+            setError(error.message);
         } finally {
             setSubscriberLoading(false);
         }
@@ -205,7 +209,7 @@ const Dashboard = ({ user, onBack }) => {
                 }
             }
 
-            if (isModerator) {
+            if (isModerator || isAdmin) {
                 await loadProducts();
             }
         } catch (err) {
@@ -543,7 +547,13 @@ const Dashboard = ({ user, onBack }) => {
 
         try {
             const editing = Boolean(editingProductId);
+            const payload = {
+                ...productForm,
+                price: Number(productForm.price),
+                stockQuantity: Number(productForm.stockQuantity)
+            };
 
+            console.log("Product Update Payload:", payload);
             const response = await fetch(
                 editing
                     ? `${API_URL}/api/products/${editingProductId}`
@@ -554,10 +564,7 @@ const Dashboard = ({ user, onBack }) => {
                         "Content-Type": "application/json",
                         Authorization: `Bearer ${token}`
                     },
-                    body: JSON.stringify({
-                        ...productForm,
-                        price: Number(productForm.price)
-                    })
+                    body: JSON.stringify(payload)
                 }
             );
 
@@ -592,7 +599,8 @@ const Dashboard = ({ user, onBack }) => {
             price: String(product.price ?? ""),
             currency: product.currency || "USD",
             category: product.category || "",
-            image: product.image || ""
+            image: product.image || "",
+            stockQuantity: String(product.stockQuantity ?? 0)
         });
 
         setError("");
@@ -659,7 +667,8 @@ const Dashboard = ({ user, onBack }) => {
         ["roles", "Roles"],
         ["permissions", "Permissions"],
         ["contacts", "Contact Messages"],
-        ["subscribers", "Subscribers"]
+        ["subscribers", "Subscribers"],
+        ["products", "Products"]
     ];
 
     return (
@@ -1535,6 +1544,55 @@ const Dashboard = ({ user, onBack }) => {
                                 )}
                             </section>
                         )}
+                        {tab === "products" && (
+                            <section>
+                                <h2 className="mb-6 text-xl font-semibold">
+                                    All Products
+                                </h2>
+
+                                {products.length === 0 ? (
+                                    <div className="rounded-lg border border-gray-200 p-8 text-center">
+                                        No products found.
+                                    </div>
+                                ) : (
+                                    <div className="overflow-x-auto rounded-lg border border-gray-200">
+                                        <table className="w-full min-w-[700px] text-left text-sm">
+                                            <thead className="border-b bg-gray-50">
+                                                <tr>
+                                                    <th className="px-5 py-4">Product</th>
+                                                    <th className="px-5 py-4">Category</th>
+                                                    <th className="px-5 py-4">Price</th>
+                                                    <th className="px-5 py-4">Available Stock</th>
+                                                    <th className="px-5 py-4">Sold Quantity</th>
+                                                </tr>
+                                            </thead>
+
+                                            <tbody className="divide-y">
+                                                {products.map((product) => (
+                                                    <tr key={product._id}>
+                                                        <td className="px-5 py-4 font-medium">
+                                                            {product.name}
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            {product.category}
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            {product.currency} {product.price}
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            {product.stockQuantity ?? 0} pcs
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            {product.soldQuantity ?? 0} pcs
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </section>
+                        )}
                     </>
                 ) : (
                     <section>
@@ -1556,7 +1614,7 @@ const Dashboard = ({ user, onBack }) => {
                             </p>
                         </div>
 
-                        {isModerator && (
+                        {(isModerator || isAdmin) && (
                             <>
                                 <div className="mt-6 rounded-lg border border-gray-200 p-6">
                                     <h2 className="text-xl font-semibold">
@@ -1670,6 +1728,28 @@ const Dashboard = ({ user, onBack }) => {
                                         </div>
 
                                         <label className="block text-sm font-medium">
+                                            Stock Quantity
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="1"
+                                                value={productForm.stockQuantity}
+                                                onChange={(e) =>
+                                                    setProductForm({
+                                                        ...productForm,
+                                                        stockQuantity: e.target.value
+                                                    })
+                                                }
+                                                placeholder="Enter available quantity"
+                                                required
+                                                className={inputClass}
+                                            />
+                                            <span className="mt-1 block text-xs text-gray-500">
+                                                Enter the total number of available products.
+                                            </span>
+                                        </label>
+
+                                        <label className="block text-sm font-medium">
                                             Product Image URL
                                             <input
                                                 type="url"
@@ -1767,7 +1847,7 @@ const Dashboard = ({ user, onBack }) => {
                                         </p>
                                     ) : (
                                         <div className="overflow-x-auto">
-                                            <table className="w-full min-w-[750px] text-left text-sm">
+                                            <table className="w-full min-w-[950px] text-left text-sm">
                                                 <thead className="border-b border-gray-200 bg-gray-50">
                                                     <tr>
                                                         <th className="px-4 py-3">
@@ -1778,6 +1858,12 @@ const Dashboard = ({ user, onBack }) => {
                                                         </th>
                                                         <th className="px-4 py-3">
                                                             Price
+                                                        </th>
+                                                        <th className="px-4 py-3">
+                                                            Available Stock
+                                                        </th>
+                                                        <th className="px-4 py-3">
+                                                            Sold Quantity
                                                         </th>
                                                         <th className="px-4 py-3">
                                                             Actions
@@ -1821,6 +1907,33 @@ const Dashboard = ({ user, onBack }) => {
                                                                             ? "£"
                                                                             : "$"}
                                                                 {product.price}
+                                                            </td>
+
+                                                            <td className="px-4 py-3">
+                                                                <div className="flex flex-col gap-2">
+                                                                    <span className="font-medium">
+                                                                        {product.stockQuantity ?? 0} pcs
+                                                                    </span>
+
+                                                                    <span
+                                                                        className={`w-fit rounded-full px-2.5 py-1 text-xs font-medium ${(product.stockQuantity ?? 0) === 0
+                                                                            ? "bg-red-100 text-red-700"
+                                                                            : (product.stockQuantity ?? 0) <= 5
+                                                                                ? "bg-yellow-100 text-yellow-700"
+                                                                                : "bg-green-100 text-green-700"
+                                                                            }`}
+                                                                    >
+                                                                        {(product.stockQuantity ?? 0) === 0
+                                                                            ? "Out of Stock"
+                                                                            : (product.stockQuantity ?? 0) <= 5
+                                                                                ? "Low Stock"
+                                                                                : "In Stock"}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+
+                                                            <td className="px-4 py-3">
+                                                                {product.soldQuantity ?? 0} pcs
                                                             </td>
 
                                                             <td className="px-4 py-3">
