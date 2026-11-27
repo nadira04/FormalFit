@@ -1,0 +1,112 @@
+
+const mongoose = require("mongoose");
+
+const orderItemSchema = new mongoose.Schema({
+    product: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Product",
+        required: true
+    },
+    name: {
+        type: String,
+        required: true
+    },
+    image: {
+        type: String,
+        default: ""
+    },
+    price: {
+        type: Number,
+        required: true,
+        min: 0
+    },
+    currency: {
+        type: String,
+        enum: ["USD", "EUR", "GBP", "BDT"],
+        required: true
+    },
+    quantity: {
+        type: Number,
+        required: true,
+        min: 1
+    },
+    size: {
+        type: String,
+        default: null
+    }
+}, { _id: false });
+
+const orderSchema = new mongoose.Schema({
+    user: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        required: true
+    },
+
+    items: {
+        type: [orderItemSchema],
+        required: true
+    },
+
+    delivery: {
+        fullName: { type: String, required: true, trim: true },
+        email: { type: String, required: true, trim: true, lowercase: true },
+        phone: { type: String, required: true, trim: true },
+        address: { type: String, required: true, trim: true },
+        city: { type: String, required: true, trim: true },
+        postalCode: { type: String, default: "", trim: true },
+        country: { type: String, required: true, trim: true }
+    },
+
+    totalAmount: {
+        type: Number,
+        required: true,
+        min: 0
+    },
+
+    currency: {
+        type: String,
+        enum: ["USD", "EUR", "GBP", "BDT"],
+        required: true
+    },
+
+    paymentMethod: {
+        type: String,
+        enum: ["SSLCommerz", "COD"],
+        required: true
+    },
+
+    paymentStatus: {
+        type: String,
+        enum: ["Pending", "Paid", "Failed", "Refunded"],
+        default: "Pending"
+    },
+
+    orderStatus: {
+        type: String,
+        enum: ["Pending", "Processing", "Shipped", "Delivered", "Cancelled"],
+        default: "Pending"
+    },
+
+    tranId: {
+        type: String,
+        unique: true,
+        sparse: true
+    },
+
+    valId: String,
+    bankTranId: String,
+    gatewayStatus: String,
+
+    stockReserved: {
+        type: Boolean,
+        default: false
+    },
+
+    stockRestored: {
+        type: Boolean,
+        default: false
+    }
+}, { timestamps: true });
+
+module.exports = mongoose.model("Order", orderSchema);
