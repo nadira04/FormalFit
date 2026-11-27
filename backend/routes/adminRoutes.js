@@ -9,6 +9,7 @@ const {
     getRoles,
     getPermissions,
     assignUserRole,
+    updateUser,
     deleteUser,
     createRole,
     updateRole,
@@ -48,7 +49,12 @@ router.put(
     permissionMiddleware("user.update"),
     assignUserRole
 );
-
+router.put(
+    "/users/:id",
+    authMiddleware,
+    permissionMiddleware("user.update"),
+    updateUser
+);
 router.delete(
     "/users/:id",
     authMiddleware,

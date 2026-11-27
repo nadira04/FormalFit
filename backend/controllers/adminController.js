@@ -98,6 +98,77 @@ const assignUserRole = async (req, res) => {
     }
 };
 
+const updateUser = async (req, res) => {
+    try {
+        const { name, email } = req.body;
+
+        if (typeof name !== "string" || !name.trim()) {
+            return res.status(400).json({
+                message: "Name is required"
+            });
+        }
+
+        if (typeof email !== "string" || !email.trim()) {
+            return res.status(400).json({
+                message: "Email is required"
+            });
+        }
+
+        const normalizedName = name.trim();
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check whether another user already uses this email.
+        const existingUser = await User.findOne({
+            email: {
+                $regex: `^${normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+                $options: "i"
+            },
+            _id: { $ne: req.params.id }
+        });
+
+        if (existingUser) {
+            return res.status(409).json({
+                message: "This email is already registered"
+            });
+        }
+
+        const user = await User.findById(req.params.id);
+
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found"
+            });
+        }
+
+        user.name = normalizedName;
+        user.email = normalizedEmail;
+
+        await user.save();
+
+        const updatedUser = await User.findById(user._id)
+            .select("-password")
+            .populate("roles", "name");
+
+        res.json({
+            message: "User information updated successfully",
+            user: updatedUser
+        });
+
+    } catch (error) {
+        console.error("Update user error:", error);
+
+        if (error.code === 11000) {
+            return res.status(409).json({
+                message: "This email is already registered"
+            });
+        }
+
+        res.status(500).json({
+            message: "Server error"
+        });
+    }
+};
+
 const deleteUser = async (req, res) => {
     try {
         const user = await User.findById(req.params.id);
@@ -465,6 +536,7 @@ module.exports = {
     getRoles,
     getPermissions,
     assignUserRole,
+    updateUser,
     deleteUser,
     createRole,
     updateRole,

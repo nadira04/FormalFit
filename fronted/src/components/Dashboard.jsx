@@ -54,6 +54,14 @@ const Dashboard = ({ user, onBack }) => {
     const [notice, setNotice] = useState("");
 
     const [userRoleSelections, setUserRoleSelections] = useState({});
+    const [editingUser, setEditingUser] = useState(null);
+
+    const [editUserForm, setEditUserForm] = useState({
+        name: "",
+        email: ""
+    });
+
+    const [userEditSaving, setUserEditSaving] = useState(false);
     const [roleForm, setRoleForm] = useState(emptyRoleForm);
     const [permissionForm, setPermissionForm] = useState(emptyPermissionForm);
     const [productForm, setProductForm] = useState(emptyProductForm);
@@ -414,7 +422,68 @@ const Dashboard = ({ user, onBack }) => {
             setUserSaving(false);
         }
     };
+    const openEditUser = (listedUser) => {
+        setEditingUser(listedUser);
 
+        setEditUserForm({
+            name: listedUser.name || "",
+            email: listedUser.email || ""
+        });
+
+        setError("");
+        setNotice("");
+    };
+
+    const updateUserInformation = async (event) => {
+        event.preventDefault();
+
+        if (!editingUser) return;
+
+        if (!editUserForm.name.trim() || !editUserForm.email.trim()) {
+            setError("Name and email are required.");
+            return;
+        }
+
+        setUserEditSaving(true);
+        setError("");
+        setNotice("");
+
+        try {
+            const result = await apiRequest(`/users/${editingUser._id}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    name: editUserForm.name.trim(),
+                    email: editUserForm.email.trim().toLowerCase()
+                })
+            });
+
+            const updatedUser = result.user;
+
+            setUsers((previousUsers) =>
+                previousUsers.map((item) =>
+                    item._id === updatedUser._id
+                        ? updatedUser
+                        : item
+                )
+            );
+
+            setEditingUser(null);
+
+            setEditUserForm({
+                name: "",
+                email: ""
+            });
+
+            showNotice(
+                result.message || "User information updated successfully."
+            );
+
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setUserEditSaving(false);
+        }
+    };
     const deleteUserAccount = async (listedUser) => {
         const confirmed = window.confirm(
             `Are you sure you want to delete "${listedUser.name}"?\n\nThis action cannot be undone.`
@@ -733,7 +802,7 @@ const Dashboard = ({ user, onBack }) => {
                     <div className="rounded-lg border border-gray-200 p-8 text-center text-sm text-gray-500">
                         Loading dashboard...
                     </div>
-                ) : isAdmin ? (
+                ) : isAdmin && tab !== "products" ? (
                     <>
                         {tab === "overview" && (
                             <section>
@@ -906,10 +975,20 @@ const Dashboard = ({ user, onBack }) => {
                                                             </select>
                                                         </td>
 
+
                                                         <td className="px-5 py-4">
                                                             <div className="flex flex-wrap gap-2">
+
+                                                                <button
+                                                                    onClick={() => openEditUser(listedUser)}
+                                                                    disabled={userEditSaving}
+                                                                    className={secondaryButtonClass}
+                                                                >
+                                                                    Edit
+                                                                </button>
+
                                                                 {isSelf ? (
-                                                                    <span className="text-xs text-gray-500">
+                                                                    <span className="text-xs text-gray-500 self-center">
                                                                         Your account
                                                                     </span>
                                                                 ) : (
@@ -939,8 +1018,10 @@ const Dashboard = ({ user, onBack }) => {
                                                                         </button>
                                                                     </>
                                                                 )}
+
                                                             </div>
                                                         </td>
+
                                                     </tr>
                                                 );
                                             })}
@@ -1969,7 +2050,7 @@ const Dashboard = ({ user, onBack }) => {
                             </>
                         )}
 
-                        {!isModerator && (
+                        {!(isModerator || isAdmin) && (
                             <div className="mt-6 rounded-lg border border-gray-200 p-6">
                                 <p className="text-sm text-gray-600">
                                     No additional dashboard features are available for your current role.
@@ -1977,6 +2058,104 @@ const Dashboard = ({ user, onBack }) => {
                             </div>
                         )}
                     </section>
+                )}
+                {editingUser && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+
+                        <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+
+                            <div className="mb-6 flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-xl font-bold">
+                                        Edit User
+                                    </h2>
+
+                                    <p className="mt-1 text-sm text-gray-500">
+                                        Update registered user information.
+                                    </p>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingUser(null)}
+                                    disabled={userEditSaving}
+                                    className="text-2xl text-gray-500 hover:text-red-600"
+                                >
+                                    &times;
+                                </button>
+                            </div>
+
+                            <form
+                                onSubmit={updateUserInformation}
+                                className="space-y-5"
+                            >
+
+                                <div>
+                                    <label className="block text-sm font-medium">
+                                        Full Name
+                                    </label>
+
+                                    <input
+                                        type="text"
+                                        value={editUserForm.name}
+                                        onChange={(event) =>
+                                            setEditUserForm((previous) => ({
+                                                ...previous,
+                                                name: event.target.value
+                                            }))
+                                        }
+                                        placeholder="Enter full name"
+                                        required
+                                        className={inputClass}
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium">
+                                        Email Address
+                                    </label>
+
+                                    <input
+                                        type="email"
+                                        value={editUserForm.email}
+                                        onChange={(event) =>
+                                            setEditUserForm((previous) => ({
+                                                ...previous,
+                                                email: event.target.value
+                                            }))
+                                        }
+                                        placeholder="Enter email address"
+                                        required
+                                        className={inputClass}
+                                    />
+                                </div>
+
+                                <div className="flex justify-end gap-3 border-t border-gray-100 pt-5">
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingUser(null)}
+                                        disabled={userEditSaving}
+                                        className={secondaryButtonClass}
+                                    >
+                                        Cancel
+                                    </button>
+
+                                    <button
+                                        type="submit"
+                                        disabled={userEditSaving}
+                                        className={buttonClass}
+                                    >
+                                        {userEditSaving
+                                            ? "Saving..."
+                                            : "Save Changes"}
+                                    </button>
+
+                                </div>
+
+                            </form>
+                        </div>
+                    </div>
                 )}
             </div>
         </div>
