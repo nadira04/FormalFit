@@ -5,6 +5,8 @@ const API_URL = (
     import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
+const DELIVERY_CHARGE = 2;
+
 const countries = [
     { name: "Bangladesh", code: "+880", flag: "🇧🇩", min: 10, max: 10, pattern: /^[1-9]\d{9}$/ },
     { name: "USA / Canada", code: "+1", flag: "🇺🇸", min: 10, max: 10, pattern: /^[2-9]\d{9}$/ },
@@ -23,7 +25,16 @@ const Checkout = ({
     showToast,
     onOrderPlaced
 }) => {
-    const { product, size, quantity } = orderDetails;
+    // Support both cart checkout and old single-product checkout
+    const items = orderDetails?.items?.length
+        ? orderDetails.items
+        : orderDetails?.product
+            ? [{
+                product: orderDetails.product,
+                size: orderDetails.size || null,
+                quantity: orderDetails.quantity || 1
+            }]
+            : [];
 
     const [loading, setLoading] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState("COD");
@@ -43,14 +54,19 @@ const Checkout = ({
 
     const selectedCountry = countries.find(
         (item) => item.code === countryCode
-    );
+    ) || countries[0];
 
-    const currencySymbol =
-        product.currency === "BDT" ? "৳" :
-            product.currency === "EUR" ? "€" :
-                product.currency === "GBP" ? "£" : "$";
+    const subtotal = items.reduce((total, item) => {
+        return total +
+            Number(item.product?.price || 0) *
+            Number(item.quantity || 1);
+    }, 0);
 
-    const totalAmount = Number(product.price) * Number(quantity);
+    const totalAmount = subtotal + DELIVERY_CHARGE;
+
+    const formatPrice = (amount) => {
+        return `$${Number(amount).toFixed(2)}`;
+    };
 
     const inputClass =
         "mt-2 w-full rounded-md border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-black";
@@ -123,6 +139,11 @@ const Checkout = ({
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        if (!items.length) {
+            showToast("Your cart is empty.", "error");
+            return;
+        }
+
         if (!validatePhone()) {
             showToast(
                 "Please enter a valid phone number.",
@@ -149,6 +170,13 @@ const Checkout = ({
                 phone: `${countryCode}${phone}`
             };
 
+            // Send all products to backend
+            const orderItems = items.map((item) => ({
+                productId: item.product?._id,
+                size: item.size || null,
+                quantity: Number(item.quantity || 1)
+            }));
+
             const response = await fetch(`${API_URL}/api/orders`, {
                 method: "POST",
                 headers: {
@@ -156,9 +184,7 @@ const Checkout = ({
                     Authorization: `Bearer ${token}`
                 },
                 body: JSON.stringify({
-                    productId: product._id,
-                    size: size || null,
-                    quantity: Number(quantity),
+                    items: orderItems,
                     delivery: orderDelivery,
                     paymentMethod
                 })
@@ -199,6 +225,27 @@ const Checkout = ({
         }
     };
 
+    if (!items.length) {
+        return (
+            <section className="mx-auto min-h-screen max-w-6xl px-4 py-20 text-center">
+                <h1 className="text-2xl font-semibold">
+                    No products to checkout
+                </h1>
+
+                <p className="mt-3 text-gray-500">
+                    Please add products to your cart first.
+                </p>
+
+                <button
+                    onClick={onBack}
+                    className="mt-6 rounded-md bg-black px-6 py-3 text-white"
+                >
+                    Go Back
+                </button>
+            </section>
+        );
+    }
+
     return (
         <section className="mx-auto min-h-screen max-w-6xl px-4 py-10 sm:px-8">
 
@@ -207,7 +254,7 @@ const Checkout = ({
                 onClick={onBack}
                 className="mb-8 text-sm text-gray-600 hover:text-black"
             >
-                ← Back to Product
+                ← Back
             </button>
 
             <h1 className="text-3xl font-semibold text-gray-900">
@@ -225,6 +272,7 @@ const Checkout = ({
 
                 <div className="space-y-6 lg:col-span-2">
 
+                    {/* Delivery Information */}
                     <div className="rounded-lg border border-gray-200 p-5 sm:p-7">
 
                         <h2 className="text-xl font-semibold">
@@ -460,37 +508,51 @@ const Checkout = ({
                     <div className="sticky top-6 rounded-lg border border-gray-200 p-5">
 
                         <h2 className="text-xl font-semibold">
-                            Order Summary
+                            Order Summary ({items.length})
                         </h2>
 
-                        <div className="mt-6 flex gap-4">
+                        <div className="mt-6 max-h-96 space-y-5 overflow-y-auto">
 
-                            <img
-                                src={product.image}
-                                alt={product.name}
-                                className="h-24 w-20 rounded-md bg-gray-100 object-cover"
-                            />
+                            {items.map((item, index) => {
+                                const product = item.product;
+                                const quantity = Number(item.quantity || 1);
+                                const itemTotal =
+                                    Number(product.price) * quantity;
 
-                            <div className="flex-1">
-                                <h3 className="font-medium">
-                                    {product.name}
-                                </h3>
+                                return (
+                                    <div
+                                        key={`${product._id}-${item.size || "no-size"}-${index}`}
+                                        className="flex gap-4"
+                                    >
+                                        <img
+                                            src={product.image}
+                                            alt={product.name}
+                                            className="h-24 w-20 rounded-md bg-gray-100 object-cover"
+                                        />
 
-                                {size && (
-                                    <p className="mt-1 text-sm text-gray-500">
-                                        Size: {size}
-                                    </p>
-                                )}
+                                        <div className="min-w-0 flex-1">
+                                            <h3 className="font-medium">
+                                                {product.name}
+                                            </h3>
 
-                                <p className="mt-1 text-sm text-gray-500">
-                                    Quantity: {quantity}
-                                </p>
+                                            {item.size && (
+                                                <p className="mt-1 text-sm text-gray-500">
+                                                    Size: {item.size}
+                                                </p>
+                                            )}
 
-                                <p className="mt-2 font-semibold">
-                                    {currencySymbol}
-                                    {Number(product.price).toLocaleString()}
-                                </p>
-                            </div>
+                                            <p className="mt-1 text-sm text-gray-500">
+                                                Quantity: {quantity}
+                                            </p>
+
+                                            <p className="mt-2 font-semibold">
+                                                {formatPrice(itemTotal)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+
                         </div>
 
                         <div className="my-6 border-t border-gray-200" />
@@ -500,18 +562,28 @@ const Checkout = ({
                                 Subtotal
                             </span>
 
-                            <span>
-                                {currencySymbol}
-                                {totalAmount.toLocaleString()}
+                            <span className="font-medium">
+                                {formatPrice(subtotal)}
                             </span>
                         </div>
 
-                        <div className="mt-4 flex justify-between text-lg font-semibold">
-                            <span>Total</span>
+                        <div className="mt-4 flex justify-between text-sm">
+                            <span className="text-gray-500">
+                                Delivery Charge
+                            </span>
+
+                            <span className="font-medium">
+                                {formatPrice(DELIVERY_CHARGE)}
+                            </span>
+                        </div>
+
+                        <div className="my-5 border-t border-gray-200" />
+
+                        <div className="flex justify-between text-lg font-semibold">
+                            <span>Grand Total</span>
 
                             <span>
-                                {currencySymbol}
-                                {totalAmount.toLocaleString()}
+                                {formatPrice(totalAmount)}
                             </span>
                         </div>
 

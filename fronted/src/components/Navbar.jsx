@@ -19,7 +19,8 @@ const Navbar = ({
   onLogout,
   onDashboardClick,
   onSearchClick,
-  onCartClick
+  onCartClick,
+  cartCount = 0
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -44,6 +45,8 @@ const Navbar = ({
   return (
     <nav className="sticky top-0 z-40 border-b border-gray-200 bg-white">
       <div className="flex items-center justify-between py-5 px-4 sm:px-[5vw] md:px-[7vw] lg:px-[9vw]">
+
+        {/* Logo */}
         <button
           onClick={() => handleNavigate("home")}
           className="text-2xl font-bold tracking-wider"
@@ -51,6 +54,7 @@ const Navbar = ({
           FORMALFIT<span className="text-pink-500">.</span>
         </button>
 
+        {/* Desktop Navigation */}
         <ul className="hidden sm:flex gap-6 text-sm text-gray-700">
           {navItems.map((item) => (
             <li key={item.page}>
@@ -62,6 +66,7 @@ const Navbar = ({
                   }`}
               >
                 {item.label}
+
                 <span
                   className={`h-[1.5px] bg-gray-700 transition-all ${currentPage === item.page ? "w-1/2" : "w-0"
                     }`}
@@ -71,7 +76,10 @@ const Navbar = ({
           ))}
         </ul>
 
+        {/* Right Actions */}
         <div className="flex items-center gap-4">
+
+          {/* Search */}
           <button
             onClick={onSearchClick}
             aria-label="Search products"
@@ -80,8 +88,10 @@ const Navbar = ({
             <FiSearch className="h-5 w-5" />
           </button>
 
+          {/* Authentication */}
           {!isLoggedIn ? (
             <div className="flex items-center gap-3">
+
               <button
                 onClick={onLoginClick}
                 aria-label="Login"
@@ -89,15 +99,18 @@ const Navbar = ({
               >
                 <FiUser className="h-5 w-5" />
               </button>
+
               <button
                 onClick={onSignupClick}
                 className="hidden md:block text-sm hover:text-pink-500"
               >
                 Sign Up
               </button>
+
             </div>
           ) : (
             <div className="hidden md:flex items-center gap-3">
+
               <span className="max-w-28 truncate text-sm text-gray-700">
                 {user?.name || user?.email || "Account"}
               </span>
@@ -120,20 +133,29 @@ const Navbar = ({
               >
                 Logout
               </button>
+
             </div>
           )}
 
+          {/* Shopping Cart */}
           <button
-            onClick={onCartClick}
-            aria-label="Shopping bag"
+            onClick={() => {
+              onCartClick();
+              setMobileMenuOpen(false);
+            }}
+            aria-label={`Shopping cart with ${cartCount} items`}
             className="relative text-gray-700 hover:text-pink-500"
           >
             <FiShoppingBag className="h-5 w-5" />
-            <span className="absolute -right-2 -bottom-2 flex h-4 w-4 items-center justify-center rounded-full bg-black text-[10px] text-white">
-              0
-            </span>
+
+            {cartCount > 0 && (
+              <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-black px-1 text-[10px] text-white">
+                {cartCount > 99 ? "99+" : cartCount}
+              </span>
+            )}
           </button>
 
+          {/* Mobile Menu Toggle */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="sm:hidden text-gray-700"
@@ -145,12 +167,16 @@ const Navbar = ({
               <FiMenu className="h-5 w-5" />
             )}
           </button>
+
         </div>
       </div>
 
+      {/* Mobile Navigation */}
       {mobileMenuOpen && (
         <div className="border-t border-gray-200 bg-white px-5 py-4 sm:hidden">
+
           <div className="flex flex-col gap-4">
+
             {navItems.map((item) => (
               <button
                 key={item.page}
@@ -169,6 +195,7 @@ const Navbar = ({
                 <span className="text-sm text-gray-500">
                   {user?.name || user?.email || "Account"}
                 </span>
+
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
@@ -178,6 +205,7 @@ const Navbar = ({
                 >
                   Dashboard
                 </button>
+
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
@@ -199,6 +227,7 @@ const Navbar = ({
                 >
                   Login
                 </button>
+
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
@@ -210,6 +239,7 @@ const Navbar = ({
                 </button>
               </>
             )}
+
           </div>
         </div>
       )}

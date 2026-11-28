@@ -1,9 +1,10 @@
 
 import React, { useEffect, useState } from "react";
 
-const ProductDetails = ({ product, onBack, onOrderNow }) => {
+const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
     const [selectedSize, setSelectedSize] = useState("");
     const [quantity, setQuantity] = useState(1);
+    const [cartMessage, setCartMessage] = useState("");
 
     const sizes = Array.isArray(product?.sizes) ? product.sizes : [];
     const hasSizes = sizes.length > 0;
@@ -33,27 +34,59 @@ const ProductDetails = ({ product, onBack, onOrderNow }) => {
         }
 
         setQuantity(1);
-    }, [product._id]);
+        setCartMessage("");
+    }, [product?._id]);
 
     const handleSizeChange = (size) => {
         setSelectedSize(size);
         setQuantity(1);
+        setCartMessage("");
+    };
+
+    const validateSelection = () => {
+        if (hasSizes && !selectedSize) {
+            setCartMessage("Please select an available size.");
+            return false;
+        }
+
+        if (availableStock <= 0) {
+            setCartMessage("This product is out of stock.");
+            return false;
+        }
+
+        if (quantity > availableStock) {
+            setCartMessage("Selected quantity is not available.");
+            return false;
+        }
+
+        return true;
     };
 
     const handleOrder = () => {
-        if (hasSizes && !selectedSize) {
-            return;
-        }
-
-        if (availableStock <= 0 || quantity > availableStock) {
-            return;
-        }
+        if (!validateSelection()) return;
 
         onOrderNow({
             product,
             size: hasSizes ? selectedSize : null,
             quantity
         });
+    };
+
+    const handleAddToCart = () => {
+        if (!validateSelection()) return;
+
+        if (typeof onAddToCart !== "function") {
+            setCartMessage("Add to Cart is currently unavailable.");
+            return;
+        }
+
+        onAddToCart(
+            product,
+            hasSizes ? selectedSize : null,
+            quantity
+        );
+
+        setCartMessage("Product added to your cart!");
     };
 
     return (
@@ -117,10 +150,10 @@ const ProductDetails = ({ product, onBack, onOrderNow }) => {
                                             disabled={stock <= 0}
                                             onClick={() => handleSizeChange(item.size)}
                                             className={`min-w-12 rounded-md border px-4 py-3 text-sm transition ${stock <= 0
-                                                ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through"
-                                                : isSelected
-                                                    ? "border-black bg-black text-white"
-                                                    : "border-gray-300 hover:border-black"
+                                                    ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through"
+                                                    : isSelected
+                                                        ? "border-black bg-black text-white"
+                                                        : "border-gray-300 hover:border-black"
                                                 }`}
                                         >
                                             {item.size}
@@ -135,8 +168,8 @@ const ProductDetails = ({ product, onBack, onOrderNow }) => {
                         <h2 className="font-semibold">Availability</h2>
 
                         <p className={`mt-2 text-sm ${availableStock > 0
-                            ? "text-green-600"
-                            : "text-red-600"
+                                ? "text-green-600"
+                                : "text-red-600"
                             }`}>
                             {availableStock > 0
                                 ? `${availableStock} pieces available`
@@ -185,17 +218,42 @@ const ProductDetails = ({ product, onBack, onOrderNow }) => {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={handleOrder}
-                        disabled={
-                            availableStock <= 0 ||
-                            (hasSizes && !selectedSize)
-                        }
-                        className="mt-7 w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
-                    >
-                        {availableStock <= 0 ? "Out of Stock" : "Order Now"}
-                    </button>
+                    {cartMessage && (
+                        <p className={`mt-4 text-sm ${cartMessage.includes("added")
+                                ? "text-green-600"
+                                : "text-red-600"
+                            }`}>
+                            {cartMessage}
+                        </p>
+                    )}
+
+                    <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+                        <button
+                            type="button"
+                            onClick={handleAddToCart}
+                            disabled={
+                                availableStock <= 0 ||
+                                (hasSizes && !selectedSize)
+                            }
+                            className="w-full rounded-md border border-black px-6 py-4 text-sm font-medium text-black transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                            Add to Cart
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleOrder}
+                            disabled={
+                                availableStock <= 0 ||
+                                (hasSizes && !selectedSize)
+                            }
+                            className="w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                        >
+                            {availableStock <= 0 ? "Out of Stock" : "Order Now"}
+                        </button>
+
+                    </div>
 
                 </div>
             </div>

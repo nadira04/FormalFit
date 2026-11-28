@@ -1,3 +1,4 @@
+
 const axios = require("axios");
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
@@ -11,8 +12,7 @@ const BACKEND_URL = (
     process.env.BACKEND_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
-const SUPPORTED_CURRENCIES = ["BDT", "USD", "EUR", "GBP"];
-
+const DELIVERY_CHARGE = 2;
 
 const getSSLCommerzConfig = () => {
     const isLive = process.env.SSLCOMMERZ_IS_LIVE === "true";
@@ -32,6 +32,7 @@ const getSSLCommerzConfig = () => {
 };
 
 
+// Reserve stock for one product.
 const reserveStock = async (item) => {
     const quantity = item.quantity;
 
@@ -75,12 +76,45 @@ const reserveStock = async (item) => {
 };
 
 
+// Restore stock for products reserved before an order was completed.
+const rollbackReservedItems = async (items) => {
+    for (const item of [...items].reverse()) {
+        if (item.size) {
+            await Product.updateOne(
+                {
+                    _id: item.product,
+                    "sizes.size": item.size
+                },
+                {
+                    $inc: {
+                        "sizes.$.stockQuantity": item.quantity,
+                        "sizes.$.soldQuantity": -item.quantity,
+                        stockQuantity: item.quantity,
+                        soldQuantity: -item.quantity
+                    }
+                }
+            );
+        } else {
+            await Product.updateOne(
+                { _id: item.product },
+                {
+                    $inc: {
+                        stockQuantity: item.quantity,
+                        soldQuantity: -item.quantity
+                    }
+                }
+            );
+        }
+    }
+};
 
+
+// Restore stock for an existing order.
+// This prevents the same order from restoring stock more than once.
 const restoreOrderStock = async (order) => {
     if (!order.stockReserved || order.stockRestored) {
         return;
     }
-
 
     const claimedOrder = await Order.findOneAndUpdate(
         {
@@ -137,7 +171,6 @@ const restoreOrderStock = async (order) => {
         order.stockRestored = true;
 
     } catch (error) {
-
         await Order.updateOne(
             { _id: order._id },
             {
@@ -153,6 +186,7 @@ const restoreOrderStock = async (order) => {
 };
 
 
+// Validate SSLCommerz transaction.
 const validateSSLCommerzTransaction = async (valId) => {
     const config = getSSLCommerzConfig();
 
@@ -174,7 +208,7 @@ const validateSSLCommerzTransaction = async (valId) => {
 };
 
 
-
+// Verify payment amount, currency and transaction ID.
 const verifyOrderPayment = (validation, order, valId) => {
     if (
         !validation ||
@@ -226,7 +260,6 @@ const verifyOrderPayment = (validation, order, valId) => {
         };
     }
 
-
     if (String(validation.risk_level) === "1") {
         return {
             valid: false,
@@ -240,6 +273,8 @@ const verifyOrderPayment = (validation, order, valId) => {
     };
 };
 
+
+// Mark order as paid.
 const markOrderAsPaid = async (order, validation, valId) => {
     if (
         order.paymentStatus !== "Pending" ||
@@ -269,11 +304,18 @@ const markOrderAsPaid = async (order, validation, valId) => {
 };
 
 
+// ======================================================
+// CREATE ORDER - SINGLE PRODUCT AND MULTIPLE CART ITEMS
+// ======================================================
+
 exports.createOrder = async (req, res) => {
     let order;
+    let reservedItems = [];
+    let stockMarkedReserved = false;
 
     try {
         const {
+            items,
             productId,
             size,
             quantity,
@@ -281,17 +323,21 @@ exports.createOrder = async (req, res) => {
             paymentMethod
         } = req.body;
 
-        if (!mongoose.Types.ObjectId.isValid(productId)) {
+        // Support old single-product checkout.
+        // Also support new cart checkout.
+        let requestedItems = Array.isArray(items)
+            ? items
+            : [{ productId, size, quantity }];
+
+        if (requestedItems.length === 0) {
             return res.status(400).json({
-                message: "Invalid product ID."
+                message: "Your cart is empty."
             });
         }
 
-        const qty = Number(quantity);
-
-        if (!Number.isInteger(qty) || qty < 1 || qty > 100) {
+        if (requestedItems.length > 50) {
             return res.status(400).json({
-                message: "Invalid quantity."
+                message: "Too many products in one order."
             });
         }
 
@@ -301,6 +347,7 @@ exports.createOrder = async (req, res) => {
             });
         }
 
+        // Validate delivery information.
         const requiredFields = [
             "fullName",
             "email",
@@ -321,80 +368,181 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        const product = await Product.findById(productId);
+        // Validate and normalize requested items.
+        const normalizedItems = [];
 
-        if (!product) {
-            return res.status(404).json({
-                message: "Product not found."
-            });
-        }
-        if (product.hasSizes) {
-            if (!size) {
+        for (const item of requestedItems) {
+            if (
+                !item ||
+                !mongoose.Types.ObjectId.isValid(item.productId)
+            ) {
                 return res.status(400).json({
-                    message: "Please select a product size."
+                    message: "Invalid product ID."
                 });
             }
 
-            const selectedSize = product.sizes.find(
-                (item) => item.size === size
+            const qty = Number(item.quantity);
+
+            if (!Number.isInteger(qty) || qty < 1 || qty > 100) {
+                return res.status(400).json({
+                    message: "Invalid product quantity."
+                });
+            }
+
+            const selectedSize = item.size
+                ? String(item.size).trim()
+                : null;
+
+            // Combine duplicate products with the same size.
+            const existingItem = normalizedItems.find(
+                (existing) =>
+                    existing.productId === String(item.productId) &&
+                    existing.size === selectedSize
             );
 
-            if (!selectedSize) {
-                return res.status(400).json({
-                    message: "Invalid product size."
-                });
-            }
+            if (existingItem) {
+                existingItem.quantity += qty;
 
-            if (selectedSize.stockQuantity < qty) {
-                return res.status(400).json({
-                    message: "Not enough stock for the selected size."
-                });
-            }
-        } else {
-            if (size) {
-                return res.status(400).json({
-                    message: "This product does not have sizes."
-                });
-            }
-
-            if (product.stockQuantity < qty) {
-                return res.status(400).json({
-                    message: "Not enough stock available."
+                if (existingItem.quantity > 100) {
+                    return res.status(400).json({
+                        message: "Maximum quantity per product is 100."
+                    });
+                }
+            } else {
+                normalizedItems.push({
+                    productId: String(item.productId),
+                    size: selectedSize,
+                    quantity: qty
                 });
             }
         }
 
-        // Currency and amount.
-        const currency = String(product.currency || "USD").toUpperCase();
+        // Get all products from database.
+        const productIds = normalizedItems.map(
+            (item) => item.productId
+        );
 
-        if (!SUPPORTED_CURRENCIES.includes(currency)) {
-            return res.status(400).json({
-                message: "Unsupported product currency."
+        const products = await Product.find({
+            _id: { $in: productIds }
+        });
+
+        if (products.length !== productIds.length) {
+            return res.status(404).json({
+                message: "One or more products could not be found."
             });
         }
 
+        const productMap = new Map();
+
+        for (const product of products) {
+            productMap.set(String(product._id), product);
+        }
+
+        const orderItems = [];
+        let subtotal = 0;
+
+        // Validate each product and calculate subtotal.
+        for (const item of normalizedItems) {
+            const product = productMap.get(item.productId);
+
+            if (!product) {
+                return res.status(404).json({
+                    message: "Product not found."
+                });
+            }
+
+            // All new FormalFit orders use USD.
+            const currency = String(
+                product.currency || "USD"
+            ).toUpperCase();
+
+            if (currency !== "USD") {
+                return res.status(400).json({
+                    message: `${product.name} must have USD currency before checkout.`
+                });
+            }
+
+            if (
+                !Number.isFinite(product.price) ||
+                product.price <= 0
+            ) {
+                return res.status(400).json({
+                    message: `Invalid price for ${product.name}.`
+                });
+            }
+
+            // Validate size and stock.
+            if (product.hasSizes) {
+                if (!item.size) {
+                    return res.status(400).json({
+                        message: `Please select a size for ${product.name}.`
+                    });
+                }
+
+                const selectedSize = product.sizes.find(
+                    (entry) => entry.size === item.size
+                );
+
+                if (!selectedSize) {
+                    return res.status(400).json({
+                        message: `Invalid size for ${product.name}.`
+                    });
+                }
+
+                if (selectedSize.stockQuantity < item.quantity) {
+                    return res.status(400).json({
+                        message: `Not enough stock for ${product.name} (${item.size}).`
+                    });
+                }
+            } else {
+                if (item.size) {
+                    return res.status(400).json({
+                        message: `${product.name} does not have sizes.`
+                    });
+                }
+
+                if (product.stockQuantity < item.quantity) {
+                    return res.status(400).json({
+                        message: `Not enough stock for ${product.name}.`
+                    });
+                }
+            }
+
+            const itemTotal = product.price * item.quantity;
+
+            subtotal += itemTotal;
+
+            // Save trusted database product information.
+            orderItems.push({
+                product: product._id,
+                name: product.name,
+                image: product.image,
+                price: product.price,
+                currency: "USD",
+                quantity: item.quantity,
+                size: item.size
+            });
+        }
+
+        subtotal = Number(subtotal.toFixed(2));
+
+        // One delivery charge for the entire order.
+        const deliveryCharge = DELIVERY_CHARGE;
+
         const totalAmount = Number(
-            (product.price * qty).toFixed(2)
+            (subtotal + deliveryCharge).toFixed(2)
         );
 
-        if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+        if (
+            !Number.isFinite(totalAmount) ||
+            totalAmount <= 0
+        ) {
             return res.status(400).json({
                 message: "Invalid order amount."
             });
         }
 
-        // SSLCommerz transaction limit.
-        // For non-BDT currencies, SSLCommerz converts to BDT.
-        if (
-            paymentMethod === "SSLCommerz" &&
-            currency === "BDT" &&
-            (totalAmount < 10 || totalAmount > 500000)
-        ) {
-            return res.status(400).json({
-                message: "SSLCommerz BDT transaction amount must be between 10 and 500000."
-            });
-        }
-
+        // Check SSLCommerz credentials.
         if (paymentMethod === "SSLCommerz") {
             const config = getSSLCommerzConfig();
 
@@ -409,19 +557,11 @@ exports.createOrder = async (req, res) => {
             Math.random() * 10000
         )}`;
 
-        // Create order.
+        // Create order document.
         order = await Order.create({
             user: req.user._id,
 
-            items: [{
-                product: product._id,
-                name: product.name,
-                image: product.image,
-                price: product.price,
-                currency,
-                quantity: qty,
-                size: size || null
-            }],
+            items: orderItems,
 
             delivery: {
                 fullName: delivery.fullName,
@@ -433,29 +573,50 @@ exports.createOrder = async (req, res) => {
                 country: delivery.country
             },
 
+            subtotal,
+            deliveryCharge,
             totalAmount,
-            currency,
+            currency: "USD",
             paymentMethod,
             tranId
         });
 
-        // Reserve stock.
-        const reservedProduct = await reserveStock({
-            product: product._id,
-            size: size || null,
-            quantity: qty
-        });
+        // Reserve stock for every item.
+        for (const item of order.items) {
+            const reservedProduct = await reserveStock({
+                product: item.product,
+                size: item.size,
+                quantity: item.quantity
+            });
 
-        if (!reservedProduct) {
-            await Order.findByIdAndDelete(order._id);
+            if (!reservedProduct) {
+                await rollbackReservedItems(reservedItems);
+                reservedItems = [];
 
-            return res.status(400).json({
-                message: "Sorry, this product is no longer available in the requested quantity."
+                await Order.findByIdAndDelete(order._id);
+
+                order = null;
+
+                return res.status(400).json({
+                    message: `Sorry, ${item.name} is no longer available in the requested quantity.`
+                });
+            }
+
+            reservedItems.push({
+                product: item.product,
+                size: item.size,
+                quantity: item.quantity
             });
         }
 
+        // Save stock reservation status.
         order.stockReserved = true;
         await order.save();
+
+        stockMarkedReserved = true;
+
+        // Stock is now tracked by the order document.
+        reservedItems = [];
 
         // Cash on Delivery.
         if (paymentMethod === "COD") {
@@ -465,6 +626,9 @@ exports.createOrder = async (req, res) => {
             });
         }
 
+        // ==================================================
+        // SSLCOMMERZ PAYMENT SESSION
+        // ==================================================
 
         const config = getSSLCommerzConfig();
 
@@ -478,7 +642,7 @@ exports.createOrder = async (req, res) => {
             totalAmount.toFixed(2)
         );
 
-        paymentData.append("currency", currency);
+        paymentData.append("currency", "USD");
         paymentData.append("tran_id", tranId);
 
         paymentData.append(
@@ -505,10 +669,12 @@ exports.createOrder = async (req, res) => {
         paymentData.append("cus_email", delivery.email);
         paymentData.append("cus_add1", delivery.address);
         paymentData.append("cus_city", delivery.city);
+
         paymentData.append(
             "cus_postcode",
             delivery.postalCode || "0000"
         );
+
         paymentData.append("cus_country", delivery.country);
         paymentData.append("cus_phone", delivery.phone);
 
@@ -516,19 +682,21 @@ exports.createOrder = async (req, res) => {
         paymentData.append("ship_name", delivery.fullName);
         paymentData.append("ship_add1", delivery.address);
         paymentData.append("ship_city", delivery.city);
+
         paymentData.append(
             "ship_postcode",
             delivery.postalCode || "0000"
         );
+
         paymentData.append("ship_country", delivery.country);
 
-        paymentData.append("product_name", product.name);
         paymentData.append(
-            "product_category",
-            product.category || "Fashion"
+            "product_name",
+            `FormalFit Order - ${order.items.length} item(s)`
         );
-        paymentData.append("product_profile", "general");
 
+        paymentData.append("product_category", "Fashion");
+        paymentData.append("product_profile", "general");
 
         const gatewayResponse = await axios.post(
             config.gatewayUrl,
@@ -544,23 +712,20 @@ exports.createOrder = async (req, res) => {
         let gatewayData = gatewayResponse.data;
 
         console.log("SSL HTTP STATUS:", gatewayResponse.status);
-        console.log("SSL CONTENT TYPE:", gatewayResponse.headers["content-type"]);
         console.log("SSL RAW RESPONSE:", gatewayData);
 
         if (typeof gatewayData === "string") {
             try {
                 gatewayData = JSON.parse(gatewayData);
             } catch (error) {
-                console.log("SSL RESPONSE IS NOT VALID JSON");
+                console.log("SSL response is not valid JSON.");
             }
         }
 
         console.log("SSL PARSED RESPONSE:", gatewayData);
 
-        console.log("SSLCommerz FULL RESPONSE:", gatewayData);
-        console.log("SSLCommerz RESPONSE TYPE:", typeof gatewayData);
-        console.log("SSLCommerz RESPONSE KEYS:", Object.keys(gatewayData || {}));
         if (
+            !gatewayData ||
             gatewayData.status !== "SUCCESS" ||
             !gatewayData.GatewayPageURL
         ) {
@@ -568,7 +733,7 @@ exports.createOrder = async (req, res) => {
 
             order.paymentStatus = "Failed";
             order.gatewayStatus =
-                gatewayData.status || "INITIATION_FAILED";
+                gatewayData?.status || "INITIATION_FAILED";
 
             await order.save();
 
@@ -585,34 +750,51 @@ exports.createOrder = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("SSLCommerz ERROR:", error.message);
-        console.error("SSLCommerz ERROR RESPONSE:", error.response?.data);
-        console.error("SSLCommerz ERROR STATUS:", error.response?.status);
         console.error(
             "Create order error:",
             error.response?.data || error.message
         );
 
-        if (
-            order &&
-            order.stockReserved &&
-            !order.stockRestored
-        ) {
+        // Restore stock if the order document was saved
+        // with stockReserved = true.
+        if (order && stockMarkedReserved) {
             try {
                 await restoreOrderStock(order);
 
-                if (order.paymentStatus === "Pending") {
-                    order.paymentStatus = "Failed";
-                }
-
+                order.paymentStatus = "Failed";
                 order.gatewayStatus = "ORDER_CREATION_ERROR";
+
                 await order.save();
 
             } catch (restoreError) {
                 console.error(
-                    "Stock restore error:",
+                    "Order stock restore error:",
                     restoreError.message
                 );
+            }
+        } else {
+            // Restore any partially reserved products.
+            if (reservedItems.length > 0) {
+                try {
+                    await rollbackReservedItems(reservedItems);
+                    reservedItems = [];
+                } catch (restoreError) {
+                    console.error(
+                        "Stock rollback error:",
+                        restoreError.message
+                    );
+                }
+            }
+
+            if (order) {
+                try {
+                    await Order.findByIdAndDelete(order._id);
+                } catch (deleteError) {
+                    console.error(
+                        "Order cleanup error:",
+                        deleteError.message
+                    );
+                }
             }
         }
 
@@ -621,6 +803,11 @@ exports.createOrder = async (req, res) => {
         });
     }
 };
+
+
+// ======================================================
+// SSLCOMMERZ SUCCESS
+// ======================================================
 
 exports.sslSuccess = async (req, res) => {
     try {
@@ -710,6 +897,11 @@ exports.sslSuccess = async (req, res) => {
     }
 };
 
+
+// ======================================================
+// SSLCOMMERZ FAIL
+// ======================================================
+
 exports.sslFail = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -743,6 +935,9 @@ exports.sslFail = async (req, res) => {
 };
 
 
+// ======================================================
+// SSLCOMMERZ CANCEL
+// ======================================================
 
 exports.sslCancel = async (req, res) => {
     try {
@@ -776,6 +971,10 @@ exports.sslCancel = async (req, res) => {
     }
 };
 
+
+// ======================================================
+// SSLCOMMERZ IPN
+// ======================================================
 
 exports.sslIPN = async (req, res) => {
     try {
@@ -841,6 +1040,10 @@ exports.sslIPN = async (req, res) => {
 };
 
 
+// ======================================================
+// GET MY ORDERS
+// ======================================================
+
 exports.getMyOrders = async (req, res) => {
     try {
         const orders = await Order.find({
@@ -864,6 +1067,10 @@ exports.getMyOrders = async (req, res) => {
 };
 
 
+// ======================================================
+// GET ALL ORDERS
+// ======================================================
+
 exports.getAllOrders = async (req, res) => {
     try {
         const orders = await Order.find()
@@ -885,6 +1092,10 @@ exports.getAllOrders = async (req, res) => {
     }
 };
 
+
+// ======================================================
+// UPDATE ORDER STATUS
+// ======================================================
 
 exports.updateOrderStatus = async (req, res) => {
     try {
@@ -955,6 +1166,9 @@ exports.updateOrderStatus = async (req, res) => {
 };
 
 
+// ======================================================
+// UPDATE PAYMENT STATUS
+// ======================================================
 
 exports.updatePaymentStatus = async (req, res) => {
     try {

@@ -5,11 +5,12 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
-const LatestCollections = ({ onProductClick }) => {
+const LatestCollections = ({ onProductClick, onAddToCart }) => {
   const [products, setProducts] = useState([]);
   const [category, setCategory] = useState("All");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [cartMessages, setCartMessages] = useState({});
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -57,6 +58,46 @@ const LatestCollections = ({ onProductClick }) => {
     }
   };
 
+  const handleAddToCart = (product) => {
+    if (typeof onAddToCart !== "function") {
+      return;
+    }
+
+    const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+    const hasSizes = sizes.length > 0;
+
+    let selectedSize = null;
+
+    if (hasSizes) {
+      const availableSize = sizes.find(
+        (item) => Number(item.stockQuantity) > 0
+      );
+
+      if (!availableSize) {
+        setCartMessages((prev) => ({
+          ...prev,
+          [product._id]: "Out of Stock"
+        }));
+        return;
+      }
+
+      selectedSize = availableSize.size;
+    } else if (Number(product.stockQuantity || 0) <= 0) {
+      setCartMessages((prev) => ({
+        ...prev,
+        [product._id]: "Out of Stock"
+      }));
+      return;
+    }
+
+    onAddToCart(product, selectedSize, 1);
+
+    setCartMessages((prev) => ({
+      ...prev,
+      [product._id]: "Added to Cart!"
+    }));
+  };
+
   return (
     <div className="my-10 px-4 sm:px-[5vw] md:px-[7vw] lg:px-[9vw]">
 
@@ -100,40 +141,67 @@ const LatestCollections = ({ onProductClick }) => {
         </p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 gap-y-6">
-          {filteredProducts.map((item) => (
-            <div
-              key={item._id || item.id}
-              className="text-gray-700"
-            >
-              <button
-                type="button"
-                onClick={() => handleProductClick(item)}
-                className="block w-full text-left cursor-pointer"
-                aria-label={`View ${item.name} details`}
+          {filteredProducts.map((item) => {
+            const sizes = Array.isArray(item.sizes) ? item.sizes : [];
+            const hasSizes = sizes.length > 0;
+
+            const availableStock = hasSizes
+              ? sizes.some((size) => Number(size.stockQuantity) > 0)
+              : Number(item.stockQuantity || 0) > 0;
+
+            return (
+              <div
+                key={item._id || item.id}
+                className="text-gray-700"
               >
-                <div className="overflow-hidden bg-gray-100 rounded-sm">
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    className="hover:scale-110 transition ease-in-out duration-300 w-full h-64 object-cover"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleProductClick(item)}
+                  className="block w-full text-left cursor-pointer"
+                  aria-label={`View ${item.name} details`}
+                >
+                  <div className="overflow-hidden bg-gray-100 rounded-sm">
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="hover:scale-110 transition ease-in-out duration-300 w-full h-64 object-cover"
+                    />
+                  </div>
 
-                <p className="pt-3 pb-1 text-sm truncate hover:text-pink-500 transition">
-                  {item.name}
+                  <p className="pt-3 pb-1 text-sm truncate hover:text-pink-500 transition">
+                    {item.name}
+                  </p>
+                </button>
+
+                <p className="text-sm font-medium">
+                  {getCurrencySymbol(item.currency)}
+                  {item.price}
                 </p>
-              </button>
 
-              <p className="text-sm font-medium">
-                {getCurrencySymbol(item.currency)}
-                {item.price}
-              </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {item.category}
+                </p>
 
-              <p className="text-xs text-gray-500 mt-1">
-                {item.category}
-              </p>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  onClick={() => handleAddToCart(item)}
+                  disabled={!availableStock}
+                  className="mt-3 w-full rounded-md border border-black px-3 py-2 text-xs font-medium transition hover:bg-black hover:text-white disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-400"
+                >
+                  {!availableStock ? "Out of Stock" : "Add to Cart"}
+                </button>
+
+                {cartMessages[item._id] && (
+                  <p className={`mt-2 text-xs text-center ${cartMessages[item._id] === "Added to Cart!"
+                      ? "text-green-600"
+                      : "text-red-600"
+                    }`}>
+                    {cartMessages[item._id]}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

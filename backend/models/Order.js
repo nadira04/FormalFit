@@ -22,7 +22,8 @@ const orderItemSchema = new mongoose.Schema({
     },
     currency: {
         type: String,
-        enum: ["USD", "EUR", "GBP", "BDT"],
+        enum: ["USD"],
+        default: "USD",
         required: true
     },
     quantity: {
@@ -45,7 +46,13 @@ const orderSchema = new mongoose.Schema({
 
     items: {
         type: [orderItemSchema],
-        required: true
+        required: true,
+        validate: {
+            validator: function (items) {
+                return items.length > 0;
+            },
+            message: "An order must contain at least one product."
+        }
     },
 
     delivery: {
@@ -58,6 +65,19 @@ const orderSchema = new mongoose.Schema({
         country: { type: String, required: true, trim: true }
     },
 
+    subtotal: {
+        type: Number,
+        required: true,
+        min: 0
+    },
+
+    deliveryCharge: {
+        type: Number,
+        required: true,
+        default: 2,
+        min: 0
+    },
+
     totalAmount: {
         type: Number,
         required: true,
@@ -66,7 +86,8 @@ const orderSchema = new mongoose.Schema({
 
     currency: {
         type: String,
-        enum: ["USD", "EUR", "GBP", "BDT"],
+        enum: ["USD"],
+        default: "USD",
         required: true
     },
 

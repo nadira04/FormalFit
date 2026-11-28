@@ -2,14 +2,21 @@
 import React, { useEffect, useState } from "react";
 
 const API_URL = (
-    import.meta.env.VITE_API_URL || "http://localhost:5000"
+    import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
-const Collection = ({ searchTerm, setSearchTerm, showSearch, onProductClick }) => {
+const Collection = ({
+    searchTerm,
+    setSearchTerm,
+    showSearch,
+    onProductClick,
+    onAddToCart
+}) => {
     const [products, setProducts] = useState([]);
     const [category, setCategory] = useState("All");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [cartMessages, setCartMessages] = useState({});
 
     useEffect(() => {
         const fetchProducts = async () => {
@@ -52,6 +59,46 @@ const Collection = ({ searchTerm, setSearchTerm, showSearch, onProductClick }) =
         return matchesCategory && matchesSearch;
     });
 
+    const handleAddToCart = (product) => {
+        if (typeof onAddToCart !== "function") {
+            return;
+        }
+
+        const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+        const hasSizes = sizes.length > 0;
+
+        let selectedSize = null;
+
+        if (hasSizes) {
+            const availableSize = sizes.find(
+                (item) => Number(item.stockQuantity) > 0
+            );
+
+            if (!availableSize) {
+                setCartMessages((prev) => ({
+                    ...prev,
+                    [product._id]: "Out of Stock"
+                }));
+                return;
+            }
+
+            selectedSize = availableSize.size;
+        } else if (Number(product.stockQuantity || 0) <= 0) {
+            setCartMessages((prev) => ({
+                ...prev,
+                [product._id]: "Out of Stock"
+            }));
+            return;
+        }
+
+        onAddToCart(product, selectedSize, 1);
+
+        setCartMessages((prev) => ({
+            ...prev,
+            [product._id]: "Added to Cart!"
+        }));
+    };
+
     return (
         <section className="mx-auto min-h-[60vh] max-w-7xl px-4 py-12 sm:px-8">
             <div className="mb-10 text-center">
@@ -79,8 +126,8 @@ const Collection = ({ searchTerm, setSearchTerm, showSearch, onProductClick }) =
                         key={item}
                         onClick={() => setCategory(item)}
                         className={`rounded-full border px-4 py-2 text-sm ${category === item
-                            ? "border-black bg-black text-white"
-                            : "border-gray-300 hover:border-pink-500"
+                                ? "border-black bg-black text-white"
+                                : "border-gray-300 hover:border-pink-500"
                             }`}
                     >
                         {item}
@@ -98,35 +145,80 @@ const Collection = ({ searchTerm, setSearchTerm, showSearch, onProductClick }) =
                 </p>
             ) : (
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                    {filteredProducts.map((product) => (
-                        <article
-                            key={product._id}
-                            onClick={() => onProductClick(product)}
-                            className="overflow-hidden border border-gray-100 transition hover:shadow-lg cursor-pointer"
-                        >
-                            <div className="aspect-[3/4] bg-gray-100">
-                                <img
-                                    src={product.image}
-                                    alt={product.name}
-                                    className="h-full w-full object-cover"
-                                />
-                            </div>
+                    {filteredProducts.map((product) => {
+                        const sizes = Array.isArray(product.sizes)
+                            ? product.sizes
+                            : [];
 
-                            <div className="p-4">
-                                <p className="text-xs uppercase text-pink-500">
-                                    {product.category}
-                                </p>
-                                <h2 className="mt-2 font-medium">{product.name}</h2>
-                                <p className="mt-2 text-sm text-gray-500">
-                                    {product.description}
-                                </p>
-                                <p className="mt-3 font-semibold">
-                                    {product.currency || "USD"}{" "}
-                                    {Number(product.price).toLocaleString()}
-                                </p>
-                            </div>
-                        </article>
-                    ))}
+                        const hasSizes = sizes.length > 0;
+
+                        const availableStock = hasSizes
+                            ? sizes.some(
+                                (size) => Number(size.stockQuantity) > 0
+                            )
+                            : Number(product.stockQuantity || 0) > 0;
+
+                        return (
+                            <article
+                                key={product._id}
+                                className="overflow-hidden border border-gray-100 transition hover:shadow-lg"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => onProductClick?.(product)}
+                                    className="block w-full cursor-pointer text-left"
+                                >
+                                    <div className="aspect-[3/4] bg-gray-100">
+                                        <img
+                                            src={product.image}
+                                            alt={product.name}
+                                            className="h-full w-full object-cover transition duration-300 hover:scale-105"
+                                        />
+                                    </div>
+
+                                    <div className="p-4 pb-2">
+                                        <p className="text-xs uppercase text-pink-500">
+                                            {product.category}
+                                        </p>
+
+                                        <h2 className="mt-2 font-medium">
+                                            {product.name}
+                                        </h2>
+
+                                        <p className="mt-2 line-clamp-2 text-sm text-gray-500">
+                                            {product.description}
+                                        </p>
+
+                                        <p className="mt-3 font-semibold">
+                                            ${Number(product.price).toLocaleString()}
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <div className="px-4 pb-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleAddToCart(product)}
+                                        disabled={!availableStock}
+                                        className="w-full rounded-md border border-black px-4 py-3 text-sm font-medium transition hover:bg-black hover:text-white disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-400"
+                                    >
+                                        {!availableStock
+                                            ? "Out of Stock"
+                                            : "Add to Cart"}
+                                    </button>
+
+                                    {cartMessages[product._id] && (
+                                        <p className={`mt-2 text-center text-xs ${cartMessages[product._id] === "Added to Cart!"
+                                                ? "text-green-600"
+                                                : "text-red-600"
+                                            }`}>
+                                            {cartMessages[product._id]}
+                                        </p>
+                                    )}
+                                </div>
+                            </article>
+                        );
+                    })}
                 </div>
             )}
         </section>

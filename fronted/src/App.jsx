@@ -14,6 +14,20 @@ import Contact from "./components/Contact";
 import ProductDetails from "./components/ProductDetails";
 import Checkout from "./components/Checkout";
 
+const DELIVERY_CHARGE = 2;
+
+const getSavedCart = () => {
+  try {
+    const savedCart = JSON.parse(
+      localStorage.getItem("formalfit_cart")
+    );
+
+    return Array.isArray(savedCart) ? savedCart : [];
+  } catch {
+    return [];
+  }
+};
+
 function App() {
   const [authMode, setAuthMode] = useState(null);
   const [showDashboard, setShowDashboard] = useState(false);
@@ -23,8 +37,14 @@ function App() {
 
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [productReturnPage, setProductReturnPage] = useState("home");
+
   const [pendingOrder, setPendingOrder] = useState(null);
   const [completedOrder, setCompletedOrder] = useState(null);
+
+  const [cart, setCart] = useState(getSavedCart);
+
+  const [checkoutReturnPage, setCheckoutReturnPage] = useState("product");
+  const [checkoutFromCart, setCheckoutFromCart] = useState(false);
 
   const [isLoggedIn, setIsLoggedIn] = useState(
     () => !!localStorage.getItem("token")
@@ -43,6 +63,15 @@ function App() {
   const showToast = (message, type = "success") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
+  };
+
+  const saveCart = (updatedCart) => {
+    setCart(updatedCart);
+
+    localStorage.setItem(
+      "formalfit_cart",
+      JSON.stringify(updatedCart)
+    );
   };
 
   const navigateTo = (page) => {
@@ -75,8 +104,146 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Add product to cart
+  const handleAddToCart = (product, size = null, quantity = 1) => {
+    if (!product?._id) {
+      showToast("Invalid product.", "error");
+      return;
+    }
+
+    const requestedQuantity = Number(quantity);
+
+    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
+      showToast("Invalid quantity.", "error");
+      return;
+    }
+
+    const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+
+    const availableStock = sizes.length > 0
+      ? Number(
+        sizes.find((item) => item.size === size)?.stockQuantity || 0
+      )
+      : Number(product.stockQuantity || 0);
+
+    const newCart = [...cart];
+
+    const existingIndex = newCart.findIndex(
+      (item) =>
+        item.product?._id === product._id &&
+        (item.size || null) === (size || null)
+    );
+
+    const existingQuantity = existingIndex !== -1
+      ? Number(newCart[existingIndex].quantity || 0)
+      : 0;
+
+    if (existingQuantity + requestedQuantity > availableStock) {
+      showToast(
+        `Only ${Math.max(0, availableStock - existingQuantity)} more pieces available.`,
+        "error"
+      );
+      return;
+    }
+
+    if (existingIndex !== -1) {
+      newCart[existingIndex] = {
+        ...newCart[existingIndex],
+        product,
+        quantity: existingQuantity + requestedQuantity
+      };
+    } else {
+      newCart.push({
+        product,
+        size: size || null,
+        quantity: requestedQuantity
+      });
+    }
+
+    saveCart(newCart);
+    showToast("Product added to cart successfully!");
+  };
+
+  // Remove product from cart
+  const handleRemoveFromCart = (index) => {
+    const newCart = cart.filter(
+      (_, itemIndex) => itemIndex !== index
+    );
+
+    saveCart(newCart);
+    showToast("Product removed from cart.");
+  };
+
+  // Update cart quantity
+  const handleUpdateCartQuantity = (index, quantity) => {
+    const newQuantity = Number(quantity);
+
+    if (!Number.isInteger(newQuantity) || newQuantity < 1) {
+      return;
+    }
+
+    const item = cart[index];
+
+    if (!item) return;
+
+    const sizes = Array.isArray(item.product?.sizes)
+      ? item.product.sizes
+      : [];
+
+    const availableStock = sizes.length > 0
+      ? Number(
+        sizes.find((size) => size.size === item.size)?.stockQuantity || 0
+      )
+      : Number(item.product?.stockQuantity || 0);
+
+    if (newQuantity > availableStock) {
+      showToast(
+        `Only ${availableStock} pieces available.`,
+        "error"
+      );
+      return;
+    }
+
+    const newCart = cart.map((cartItem, itemIndex) =>
+      itemIndex === index
+        ? { ...cartItem, quantity: newQuantity }
+        : cartItem
+    );
+
+    saveCart(newCart);
+  };
+
+  // Cart checkout
+  const handleCartCheckout = () => {
+    if (!cart.length) {
+      showToast("Your cart is empty.", "error");
+      return;
+    }
+
+    setPendingOrder({
+      items: cart.map((item) => ({ ...item }))
+    });
+
+    setCheckoutReturnPage("cart");
+    setCheckoutFromCart(true);
+
+    if (!isLoggedIn) {
+      setAuthMode("login");
+      showToast("Please login to continue checkout.", "error");
+      return;
+    }
+
+    setCurrentPage("checkout");
+    setShowDashboard(false);
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Single product order
   const handleOrderNow = (orderDetails) => {
     setPendingOrder(orderDetails);
+    setCheckoutReturnPage("product");
+    setCheckoutFromCart(false);
 
     if (!isLoggedIn) {
       setAuthMode("login");
@@ -84,17 +251,34 @@ function App() {
     }
 
     setCurrentPage("checkout");
+    setShowDashboard(false);
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleCheckoutBack = () => {
-    setCurrentPage("product");
+    if (checkoutReturnPage === "cart") {
+      setCurrentPage("cart");
+    } else {
+      setCurrentPage("product");
+    }
+
+    setPendingOrder(null);
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Called after successful COD order
   const handleOrderPlaced = (order) => {
     setCompletedOrder(order);
     setPendingOrder(null);
+
+    // Clear cart only if checkout started from cart
+    if (checkoutFromCart) {
+      saveCart([]);
+    }
+
+    setCheckoutFromCart(false);
     setCurrentPage("orderSuccess");
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -137,8 +321,235 @@ function App() {
     setSelectedProduct(null);
     setPendingOrder(null);
     setCompletedOrder(null);
+    setCheckoutFromCart(false);
 
     showToast("Logged out successfully");
+  };
+
+  // Cart calculations
+  const subtotal = cart.reduce(
+    (total, item) =>
+      total +
+      Number(item.product?.price || 0) *
+      Number(item.quantity || 1),
+    0
+  );
+
+  const totalItems = cart.reduce(
+    (total, item) => total + Number(item.quantity || 1),
+    0
+  );
+
+  const grandTotal = subtotal + DELIVERY_CHARGE;
+
+  const renderCart = () => {
+    return (
+      <section className="mx-auto min-h-screen max-w-6xl px-4 py-10 sm:px-8">
+
+        <h1 className="text-3xl font-semibold">
+          Shopping Cart
+        </h1>
+
+        <p className="mt-2 text-sm text-gray-500">
+          Review your products before checkout.
+        </p>
+
+        {!cart.length ? (
+          <div className="py-24 text-center">
+
+            <div className="text-5xl">🛍️</div>
+
+            <h2 className="mt-5 text-2xl font-semibold">
+              Your cart is empty
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-500">
+              Looks like you haven't added anything yet.
+            </p>
+
+            <button
+              onClick={() => navigateTo("collection")}
+              className="mt-7 rounded-md bg-black px-8 py-3 text-sm font-medium text-white hover:bg-gray-800"
+            >
+              Explore Collection
+            </button>
+
+          </div>
+        ) : (
+          <div className="mt-10 grid gap-10 lg:grid-cols-3">
+
+            {/* Cart Products */}
+            <div className="space-y-5 lg:col-span-2">
+
+              {cart.map((item, index) => {
+                const product = item.product;
+                const quantity = Number(item.quantity || 1);
+
+                return (
+                  <div
+                    key={`${product._id}-${item.size || "no-size"}-${index}`}
+                    className="flex flex-col gap-5 rounded-lg border border-gray-200 p-4 sm:flex-row"
+                  >
+
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="h-40 w-full rounded-md bg-gray-100 object-cover sm:h-36 sm:w-32"
+                    />
+
+                    <div className="flex flex-1 flex-col justify-between">
+
+                      <div>
+                        <h3 className="text-lg font-medium">
+                          {product.name}
+                        </h3>
+
+                        {item.size && (
+                          <p className="mt-1 text-sm text-gray-500">
+                            Size: {item.size}
+                          </p>
+                        )}
+
+                        <p className="mt-2 font-semibold">
+                          ${Number(product.price).toFixed(2)}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+
+                        <div className="flex items-center rounded-md border border-gray-300">
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateCartQuantity(index, quantity - 1)
+                            }
+                            disabled={quantity <= 1}
+                            className="px-4 py-2 disabled:opacity-40"
+                          >
+                            −
+                          </button>
+
+                          <span className="min-w-10 text-center text-sm">
+                            {quantity}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateCartQuantity(index, quantity + 1)
+                            }
+                            disabled={(() => {
+                              const sizes = Array.isArray(product.sizes)
+                                ? product.sizes
+                                : [];
+
+                              const stock = sizes.length > 0
+                                ? Number(
+                                  sizes.find((s) => s.size === item.size)?.stockQuantity || 0
+                                )
+                                : Number(product.stockQuantity || 0);
+
+                              return quantity >= stock;
+                            })()}
+                            className="px-4 py-2 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            +
+                          </button>
+
+                        </div>
+
+                        <div className="flex items-center gap-5">
+
+                          <p className="font-semibold">
+                            ${(Number(product.price) * quantity).toFixed(2)}
+                          </p>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFromCart(index)}
+                            className="text-sm text-red-600 hover:text-red-800"
+                          >
+                            Remove
+                          </button>
+
+                        </div>
+
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+            </div>
+
+            {/* Cart Summary */}
+            <div>
+              <div className="sticky top-6 rounded-lg border border-gray-200 p-5">
+
+                <h2 className="text-xl font-semibold">
+                  Cart Summary
+                </h2>
+
+                <div className="mt-6 flex justify-between text-sm">
+                  <span className="text-gray-500">
+                    Total Items
+                  </span>
+
+                  <span>{totalItems}</span>
+                </div>
+
+                <div className="mt-4 flex justify-between text-sm">
+                  <span className="text-gray-500">
+                    Subtotal
+                  </span>
+
+                  <span className="font-medium">
+                    ${subtotal.toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex justify-between text-sm">
+                  <span className="text-gray-500">
+                    Delivery Charge
+                  </span>
+
+                  <span className="font-medium">
+                    ${DELIVERY_CHARGE.toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="my-5 border-t border-gray-200" />
+
+                <div className="flex justify-between text-lg font-semibold">
+                  <span>Grand Total</span>
+                  <span>${grandTotal.toFixed(2)}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCartCheckout}
+                  className="mt-7 w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800"
+                >
+                  Proceed to Checkout
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo("collection")}
+                  className="mt-3 w-full rounded-md border border-gray-300 px-6 py-3 text-sm font-medium hover:bg-gray-50"
+                >
+                  Continue Shopping
+                </button>
+
+              </div>
+            </div>
+
+          </div>
+        )}
+
+      </section>
+    );
   };
 
   const renderPage = () => {
@@ -158,8 +569,12 @@ function App() {
             product={selectedProduct}
             onBack={handleProductBack}
             onOrderNow={handleOrderNow}
+            onAddToCart={handleAddToCart}
           />
         ) : null;
+
+      case "cart":
+        return renderCart();
 
       case "checkout":
         return pendingOrder && isLoggedIn ? (
@@ -194,40 +609,42 @@ function App() {
                 <div className="mt-6 rounded-lg bg-gray-50 p-4 text-left text-sm">
 
                   <div className="flex justify-between gap-3">
-                    <span className="text-gray-500">
-                      Order ID
-                    </span>
-                    <span className="font-medium break-all">
+                    <span className="text-gray-500">Order ID</span>
+                    <span className="break-all font-medium">
                       {completedOrder._id}
                     </span>
                   </div>
 
                   <div className="mt-3 flex justify-between">
-                    <span className="text-gray-500">
-                      Payment Method
-                    </span>
+                    <span className="text-gray-500">Payment Method</span>
                     <span className="font-medium">
                       {completedOrder.paymentMethod}
                     </span>
                   </div>
 
                   <div className="mt-3 flex justify-between">
-                    <span className="text-gray-500">
-                      Payment Status
-                    </span>
+                    <span className="text-gray-500">Payment Status</span>
                     <span className="font-medium">
                       {completedOrder.paymentStatus}
                     </span>
                   </div>
 
                   <div className="mt-3 flex justify-between">
-                    <span className="text-gray-500">
-                      Order Status
-                    </span>
+                    <span className="text-gray-500">Order Status</span>
                     <span className="font-medium">
                       {completedOrder.orderStatus}
                     </span>
                   </div>
+
+                  {completedOrder.totalAmount !== undefined && (
+                    <div className="mt-3 flex justify-between">
+                      <span className="text-gray-500">Total Amount</span>
+                      <span className="font-semibold">
+                        ${Number(completedOrder.totalAmount).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
                 </div>
               )}
 
@@ -236,6 +653,8 @@ function App() {
                   setCompletedOrder(null);
                   setSelectedProduct(null);
                   setCurrentPage("home");
+                  setCheckoutFromCart(false);
+
                   window.scrollTo({
                     top: 0,
                     behavior: "smooth"
@@ -257,6 +676,7 @@ function App() {
             setSearchTerm={setSearchTerm}
             showSearch={showSearch}
             onProductClick={handleProductClick}
+            onAddToCart={handleAddToCart}
           />
         );
 
@@ -273,6 +693,7 @@ function App() {
 
             <LatestCollections
               onProductClick={handleProductClick}
+              onAddToCart={handleAddToCart}
             />
 
             <Features
@@ -301,9 +722,8 @@ function App() {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
         onSearchClick={handleSearchClick}
-        onCartClick={() =>
-          showToast("Cart feature is not implemented yet", "error")
-        }
+        onCartClick={() => navigateTo("cart")}
+        cartCount={totalItems}
       />
 
       <main>{renderPage()}</main>
