@@ -1,4 +1,3 @@
-
 const axios = require("axios");
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
@@ -14,6 +13,7 @@ const BACKEND_URL = (
 
 const SUPPORTED_CURRENCIES = ["BDT", "USD", "EUR", "GBP"];
 
+
 const getSSLCommerzConfig = () => {
     const isLive = process.env.SSLCOMMERZ_IS_LIVE === "true";
 
@@ -22,8 +22,8 @@ const getSSLCommerzConfig = () => {
         storePassword: process.env.SSLCOMMERZ_STORE_PASSWORD,
 
         gatewayUrl: isLive
-            ? "https://securepay.sslcommerz.com/gwprocess/v3/api.php"
-            : "https://sandbox.sslcommerz.com/gwprocess/v3/api.php",
+            ? "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
+            : "https://sandbox.sslcommerz.com/gwprocess/v4/api.php",
 
         validationUrl: isLive
             ? "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php"
@@ -31,9 +31,6 @@ const getSSLCommerzConfig = () => {
     };
 };
 
-// ==========================================
-// RESERVE STOCK
-// ==========================================
 
 const reserveStock = async (item) => {
     const quantity = item.quantity;
@@ -77,17 +74,14 @@ const reserveStock = async (item) => {
     );
 };
 
-// ==========================================
-// RESTORE STOCK
-// ==========================================
+
 
 const restoreOrderStock = async (order) => {
     if (!order.stockReserved || order.stockRestored) {
         return;
     }
 
-    // Atomically claim the restoration operation.
-    // This prevents duplicate callbacks from restoring stock twice.
+
     const claimedOrder = await Order.findOneAndUpdate(
         {
             _id: order._id,
@@ -143,7 +137,7 @@ const restoreOrderStock = async (order) => {
         order.stockRestored = true;
 
     } catch (error) {
-        // Release the claim if restoration fails.
+
         await Order.updateOne(
             { _id: order._id },
             {
@@ -158,9 +152,6 @@ const restoreOrderStock = async (order) => {
     }
 };
 
-// ==========================================
-// SSL COMMERZ VALIDATION API
-// ==========================================
 
 const validateSSLCommerzTransaction = async (valId) => {
     const config = getSSLCommerzConfig();
@@ -182,9 +173,7 @@ const validateSSLCommerzTransaction = async (valId) => {
     return response.data;
 };
 
-// ==========================================
-// VERIFY PAYMENT
-// ==========================================
+
 
 const verifyOrderPayment = (validation, order, valId) => {
     if (
@@ -237,7 +226,7 @@ const verifyOrderPayment = (validation, order, valId) => {
         };
     }
 
-    // High-risk transactions must be reviewed manually.
+
     if (String(validation.risk_level) === "1") {
         return {
             valid: false,
@@ -250,10 +239,6 @@ const verifyOrderPayment = (validation, order, valId) => {
         valid: true
     };
 };
-
-// ==========================================
-// MARK PAYMENT AS PAID
-// ==========================================
 
 const markOrderAsPaid = async (order, validation, valId) => {
     if (
@@ -283,9 +268,6 @@ const markOrderAsPaid = async (order, validation, valId) => {
     return Boolean(updatedOrder);
 };
 
-// ==========================================
-// CREATE ORDER
-// ==========================================
 
 exports.createOrder = async (req, res) => {
     let order;
@@ -346,8 +328,6 @@ exports.createOrder = async (req, res) => {
                 message: "Product not found."
             });
         }
-
-        // Check product size and stock.
         if (product.hasSizes) {
             if (!size) {
                 return res.status(400).json({
@@ -485,9 +465,6 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        // ======================================
-        // SSL COMMERZ PAYMENT INITIATION
-        // ======================================
 
         const config = getSSLCommerzConfig();
 
@@ -645,10 +622,6 @@ exports.createOrder = async (req, res) => {
     }
 };
 
-// ==========================================
-// SSL COMMERZ SUCCESS CALLBACK
-// ==========================================
-
 exports.sslSuccess = async (req, res) => {
     try {
         const { tran_id, val_id } = req.body;
@@ -737,10 +710,6 @@ exports.sslSuccess = async (req, res) => {
     }
 };
 
-// ==========================================
-// SSL COMMERZ FAILED CALLBACK
-// ==========================================
-
 exports.sslFail = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -773,9 +742,7 @@ exports.sslFail = async (req, res) => {
     }
 };
 
-// ==========================================
-// SSL COMMERZ CANCEL CALLBACK
-// ==========================================
+
 
 exports.sslCancel = async (req, res) => {
     try {
@@ -809,9 +776,6 @@ exports.sslCancel = async (req, res) => {
     }
 };
 
-// ==========================================
-// SSL COMMERZ IPN CALLBACK
-// ==========================================
 
 exports.sslIPN = async (req, res) => {
     try {
@@ -876,9 +840,6 @@ exports.sslIPN = async (req, res) => {
     }
 };
 
-// ==========================================
-// CUSTOMER: GET OWN ORDERS
-// ==========================================
 
 exports.getMyOrders = async (req, res) => {
     try {
@@ -902,9 +863,6 @@ exports.getMyOrders = async (req, res) => {
     }
 };
 
-// ==========================================
-// ADMIN / MODERATOR: GET ALL ORDERS
-// ==========================================
 
 exports.getAllOrders = async (req, res) => {
     try {
@@ -927,9 +885,6 @@ exports.getAllOrders = async (req, res) => {
     }
 };
 
-// ==========================================
-// ADMIN / MODERATOR: UPDATE ORDER STATUS
-// ==========================================
 
 exports.updateOrderStatus = async (req, res) => {
     try {
@@ -999,9 +954,7 @@ exports.updateOrderStatus = async (req, res) => {
     }
 };
 
-// ==========================================
-// ADMIN / MODERATOR: UPDATE COD PAYMENT
-// ==========================================
+
 
 exports.updatePaymentStatus = async (req, res) => {
     try {
