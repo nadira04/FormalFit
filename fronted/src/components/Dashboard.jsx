@@ -66,7 +66,8 @@ const Dashboard = ({ user, onBack }) => {
     const [roles, setRoles] = useState([]);
     const [permissions, setPermissions] = useState([]);
     const [products, setProducts] = useState([]);
-
+    const [myOrders, setMyOrders] = useState([]);
+    const [myOrdersLoading, setMyOrdersLoading] = useState(false);
     const [contacts, setContacts] = useState([]);
     const [subscribers, setSubscribers] = useState([]);
     const [subscriberLoading, setSubscriberLoading] = useState(false);
@@ -145,6 +146,29 @@ const Dashboard = ({ user, onBack }) => {
 
         setProducts(Array.isArray(data) ? data : data.products || []);
     }, []);
+    const loadMyOrders = useCallback(async () => {
+        setMyOrdersLoading(true);
+
+        try {
+            const response = await fetch(`${API_URL}/api/orders/my`, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            const data = await response.json().catch(() => []);
+
+            if (!response.ok) {
+                throw new Error(data.message || "Failed to load your orders");
+            }
+
+            setMyOrders(Array.isArray(data) ? data : data.orders || []);
+        } catch (error) {
+            setError(error.message);
+        } finally {
+            setMyOrdersLoading(false);
+        }
+    }, [token]);
 
     const loadContacts = useCallback(async () => {
         setContactLoading(true);
@@ -251,13 +275,16 @@ const Dashboard = ({ user, onBack }) => {
             if (isModerator || isAdmin) {
                 await loadProducts();
             }
+            if (!isAdmin && !isModerator) {
+                await loadMyOrders();
+            }
         } catch (err) {
             setError(err.message);
             console.error("Dashboard API Error:", err);
         } finally {
             setLoading(false);
         }
-    }, [apiRequest, isAdmin, isModerator, loadProducts, loadSubscribers]);
+    }, [apiRequest, isAdmin, isModerator, loadProducts, loadSubscribers, loadMyOrders]);
 
     useEffect(() => {
         loadData();
@@ -1775,7 +1802,161 @@ const Dashboard = ({ user, onBack }) => {
                                     Role: {roleName}
                                 </p>
                             </div>
+                            {!(isModerator || isAdmin) && (
+                                <section className="mt-6">
+                                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-xl font-semibold">
+                                                My Orders
+                                            </h2>
+                                            <p className="mt-1 text-sm text-gray-500">
+                                                View your order history and track your purchases.
+                                            </p>
+                                        </div>
 
+                                        <button
+                                            type="button"
+                                            onClick={loadMyOrders}
+                                            disabled={myOrdersLoading}
+                                            className={secondaryButtonClass}
+                                        >
+                                            {myOrdersLoading ? "Refreshing..." : "Refresh Orders"}
+                                        </button>
+                                    </div>
+
+                                    {myOrdersLoading ? (
+                                        <div className="rounded-lg border border-gray-200 p-8 text-center text-gray-500">
+                                            Loading your orders...
+                                        </div>
+                                    ) : myOrders.length === 0 ? (
+                                        <div className="rounded-lg border border-gray-200 p-10 text-center">
+                                            <h3 className="text-lg font-semibold">
+                                                No Orders Yet
+                                            </h3>
+                                            <p className="mt-2 text-sm text-gray-500">
+                                                You haven't placed any orders yet.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-5">
+                                            {myOrders.map((order) => {
+                                                const status = order.orderStatus || "Pending";
+
+                                                const statusClass =
+                                                    status === "Delivered"
+                                                        ? "bg-green-100 text-green-700"
+                                                        : status === "Cancelled"
+                                                            ? "bg-red-100 text-red-700"
+                                                            : status === "Shipped"
+                                                                ? "bg-blue-100 text-blue-700"
+                                                                : status === "Processing"
+                                                                    ? "bg-yellow-100 text-yellow-700"
+                                                                    : "bg-gray-100 text-gray-700";
+
+                                                return (
+                                                    <div
+                                                        key={order._id}
+                                                        className="overflow-hidden rounded-lg border border-gray-300 bg-white"
+                                                    >
+                                                        {/* Order Header */}
+                                                        <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-300 p-4">
+                                                            <div>
+                                                                <p className="font-semibold">
+                                                                    Order #{order._id.slice(-8).toUpperCase()}
+                                                                </p>
+
+                                                                <p className="mt-1 text-xs text-gray-500">
+                                                                    {order.createdAt
+                                                                        ? new Date(order.createdAt).toLocaleString()
+                                                                        : "Date unavailable"}
+                                                                </p>
+                                                            </div>
+
+                                                            <span
+                                                                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusClass}`}
+                                                            >
+                                                                {status}
+                                                            </span>
+                                                        </div>
+
+                                                        {/* Order Products */}
+                                                        <div className="divide-y divide-gray-100 p-4">
+                                                            {(order.items || []).map((item, index) => (
+                                                                <div
+                                                                    key={item._id || index}
+                                                                    className="flex flex-wrap items-center gap-4 py-3"
+                                                                >
+                                                                    <img
+                                                                        src={
+                                                                            item.image ||
+                                                                            item.product?.image ||
+                                                                            "/placeholder.png"
+                                                                        }
+                                                                        alt={item.name || item.product?.name || "Product"}
+                                                                        className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+                                                                    />
+
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <h4 className="font-medium">
+                                                                            {item.name || item.product?.name || "Product"}
+                                                                        </h4>
+
+                                                                        <p className="mt-1 text-sm text-gray-500">
+                                                                            Quantity: {item.quantity}
+                                                                        </p>
+
+                                                                        {item.size && (
+                                                                            <p className="text-sm text-gray-500">
+                                                                                Size: {item.size}
+                                                                            </p>
+                                                                        )}
+
+                                                                        <p className="mt-1 text-sm font-medium">
+                                                                            {item.currency || order.currency} {item.price}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+
+                                                        {/* Order Footer */}
+                                                        <div className="border-t border-gray-200 bg-gray-50 p-4">
+                                                            <div className="flex flex-wrap justify-between gap-3">
+                                                                <div>
+                                                                    <p className="text-xs text-gray-500">
+                                                                        Payment Method
+                                                                    </p>
+                                                                    <p className="mt-1 text-sm font-medium">
+                                                                        {order.paymentMethod || "N/A"}
+                                                                    </p>
+                                                                </div>
+
+                                                                <div>
+                                                                    <p className="text-xs text-gray-500">
+                                                                        Payment Status
+                                                                    </p>
+                                                                    <p className="mt-1 text-sm font-medium">
+                                                                        {order.paymentStatus || "Pending"}
+                                                                    </p>
+                                                                </div>
+
+                                                                <div className="text-right">
+                                                                    <p className="text-xs text-gray-500">
+                                                                        Total Amount
+                                                                    </p>
+                                                                    <p className="mt-1 text-lg font-bold">
+                                                                        {order.currency} {order.totalAmount}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </section>
+                            )}
                             {(isModerator || isAdmin) && (
                                 <>
                                     <div className="mt-6 rounded-lg border border-gray-200 p-6">

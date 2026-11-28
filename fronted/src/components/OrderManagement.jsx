@@ -59,12 +59,10 @@ const OrderManagement = () => {
             const data = await response.json();
 
             if (!response.ok) {
-                throw new Error(
-                    data.message || "Failed to load orders"
-                );
+                throw new Error(data.message || "Failed to load orders");
             }
 
-            setOrders(data.orders || []);
+            setOrders(Array.isArray(data) ? data : data.orders || []);
         } catch (err) {
             setError(err.message || "Something went wrong");
         } finally {
@@ -76,6 +74,7 @@ const OrderManagement = () => {
         loadOrders();
     }, [loadOrders]);
 
+    // Update order status
     const updateOrderStatus = async (orderId, orderStatus) => {
         try {
             setUpdatingId(orderId);
@@ -89,7 +88,9 @@ const OrderManagement = () => {
                         "Content-Type": "application/json",
                         Authorization: `Bearer ${token}`
                     },
-                    body: JSON.stringify({ orderStatus })
+                    body: JSON.stringify({
+                        status: orderStatus
+                    })
                 }
             );
 
@@ -110,6 +111,7 @@ const OrderManagement = () => {
         }
     };
 
+    // Update COD payment status
     const updatePaymentStatus = async (orderId, paymentStatus) => {
         try {
             setUpdatingId(orderId);
@@ -146,7 +148,7 @@ const OrderManagement = () => {
 
     if (loading) {
         return (
-            <div className="py-16 text-center text-gray-500">
+            <div className="py-16 text-center text-gray-600">
                 Loading orders...
             </div>
         );
@@ -154,50 +156,54 @@ const OrderManagement = () => {
 
     return (
         <section className="space-y-6">
+
+            {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h2 className="text-2xl font-semibold text-gray-900">
                         Order Management
                     </h2>
-                    <p className="mt-1 text-sm text-gray-500">
+                    <p className="mt-1 text-sm text-gray-700">
                         View and manage customer orders.
                     </p>
                 </div>
 
                 <button
                     onClick={loadOrders}
-                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50"
+                    className="rounded-lg border border-gray-400 px-4 py-2 text-sm font-medium hover:bg-gray-100"
                 >
                     Refresh Orders
                 </button>
             </div>
 
+            {/* Error */}
             {error && (
-                <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
+                <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-sm text-red-700">
                     {error}
                 </div>
             )}
 
+            {/* Order Statistics */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-xl border bg-white p-5">
-                    <p className="text-sm text-gray-500">Total Orders</p>
-                    <h3 className="mt-2 text-2xl font-bold">
+                <div className="rounded-xl border border-gray-300 bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-700">Total Orders</p>
+                    <h3 className="mt-2 text-2xl font-bold text-gray-900">
                         {orders.length}
                     </h3>
                 </div>
 
-                <div className="rounded-xl border bg-white p-5">
-                    <p className="text-sm text-gray-500">Pending Orders</p>
-                    <h3 className="mt-2 text-2xl font-bold">
+                <div className="rounded-xl border border-gray-300 bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-700">Pending Orders</p>
+                    <h3 className="mt-2 text-2xl font-bold text-gray-900">
                         {orders.filter(
                             order => order.orderStatus === "Pending"
                         ).length}
                     </h3>
                 </div>
 
-                <div className="rounded-xl border bg-white p-5">
-                    <p className="text-sm text-gray-500">Delivered Orders</p>
-                    <h3 className="mt-2 text-2xl font-bold">
+                <div className="rounded-xl border border-gray-300 bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-700">Delivered Orders</p>
+                    <h3 className="mt-2 text-2xl font-bold text-gray-900">
                         {orders.filter(
                             order => order.orderStatus === "Delivered"
                         ).length}
@@ -205,31 +211,36 @@ const OrderManagement = () => {
                 </div>
             </div>
 
+            {/* Orders List */}
             {orders.length === 0 ? (
                 <div className="rounded-xl border bg-white py-16 text-center">
-                    <h3 className="text-lg font-semibold text-gray-700">
+                    <h3 className="text-lg font-semibold text-gray-800">
                         No Orders Found
                     </h3>
-                    <p className="mt-2 text-sm text-gray-500">
+                    <p className="mt-2 text-sm text-gray-600">
                         Customer orders will appear here.
                     </p>
                 </div>
             ) : (
-                <div className="space-y-5">
+                <div className="space-y-6">
                     {orders.map(order => (
                         <div
                             key={order._id}
-                            className="overflow-hidden rounded-xl border bg-white shadow-sm"
+                            className="overflow-hidden rounded-xl border border-gray-400 bg-white shadow-md"
                         >
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-gray-50 p-5">
+
+                            {/* Order ID Header */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-400 bg-gray-200 p-5">
                                 <div>
-                                    <p className="text-xs text-gray-500">
+                                    <p className="text-xs font-semibold text-gray-800">
                                         ORDER ID
                                     </p>
-                                    <p className="mt-1 break-all font-semibold">
+
+                                    <p className="mt-1 break-all font-semibold text-gray-950">
                                         #{order._id}
                                     </p>
-                                    <p className="mt-1 text-xs text-gray-500">
+
+                                    <p className="mt-1 text-xs text-gray-700">
                                         {formatDate(order.createdAt)}
                                     </p>
                                 </div>
@@ -239,25 +250,31 @@ const OrderManagement = () => {
                                 </span>
                             </div>
 
+                            {/* Customer and Payment Information */}
                             <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-2">
+
+                                {/* Customer Information */}
                                 <div>
-                                    <h3 className="mb-3 font-semibold">
+                                    <h3 className="mb-3 font-semibold text-gray-900">
                                         Customer Information
                                     </h3>
 
-                                    <div className="space-y-2 text-sm text-gray-600">
+                                    <div className="space-y-2 text-sm text-gray-700">
                                         <p>
                                             <strong>Name:</strong>{" "}
                                             {order.delivery?.fullName || "N/A"}
                                         </p>
+
                                         <p>
                                             <strong>Email:</strong>{" "}
                                             {order.delivery?.email || "N/A"}
                                         </p>
+
                                         <p>
                                             <strong>Phone:</strong>{" "}
                                             {order.delivery?.phone || "N/A"}
                                         </p>
+
                                         <p>
                                             <strong>Address:</strong>{" "}
                                             {[
@@ -270,12 +287,13 @@ const OrderManagement = () => {
                                     </div>
                                 </div>
 
+                                {/* Payment Information */}
                                 <div>
-                                    <h3 className="mb-3 font-semibold">
+                                    <h3 className="mb-3 font-semibold text-gray-900">
                                         Payment Information
                                     </h3>
 
-                                    <div className="space-y-2 text-sm text-gray-600">
+                                    <div className="space-y-2 text-sm text-gray-700">
                                         <p>
                                             <strong>Method:</strong>{" "}
                                             {order.paymentMethod}
@@ -297,7 +315,7 @@ const OrderManagement = () => {
                                         {order.paymentMethod === "COD" &&
                                             order.paymentStatus === "Pending" && (
                                                 <div className="pt-2">
-                                                    <label className="mb-1 block text-xs font-medium text-gray-500">
+                                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
                                                         Update COD Payment
                                                     </label>
 
@@ -305,22 +323,26 @@ const OrderManagement = () => {
                                                         disabled={updatingId === order._id}
                                                         defaultValue=""
                                                         onChange={e => {
-                                                            if (e.target.value) {
+                                                            const value = e.target.value;
+
+                                                            if (value) {
                                                                 updatePaymentStatus(
                                                                     order._id,
-                                                                    e.target.value
+                                                                    value
                                                                 );
                                                                 e.target.value = "";
                                                             }
                                                         }}
-                                                        className="w-full rounded-lg border px-3 py-2 text-sm"
+                                                        className="w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-sm text-gray-800"
                                                     >
                                                         <option value="" disabled>
                                                             Select payment status
                                                         </option>
+
                                                         <option value="Paid">
                                                             Paid
                                                         </option>
+
                                                         <option value="Failed">
                                                             Failed
                                                         </option>
@@ -331,8 +353,9 @@ const OrderManagement = () => {
                                 </div>
                             </div>
 
-                            <div className="border-t p-5">
-                                <h3 className="mb-3 font-semibold">
+                            {/* Ordered Products */}
+                            <div className="border-t border-gray-300 p-5">
+                                <h3 className="mb-3 font-semibold text-gray-900">
                                     Ordered Products
                                 </h3>
 
@@ -340,7 +363,7 @@ const OrderManagement = () => {
                                     {(order.items || []).map((item, index) => (
                                         <div
                                             key={item._id || index}
-                                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 p-3"
+                                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-100 p-3"
                                         >
                                             <div className="flex items-center gap-3">
                                                 {item.image && (
@@ -352,10 +375,11 @@ const OrderManagement = () => {
                                                 )}
 
                                                 <div>
-                                                    <p className="font-medium text-gray-800">
+                                                    <p className="font-medium text-gray-900">
                                                         {item.name}
                                                     </p>
-                                                    <p className="text-xs text-gray-500">
+
+                                                    <p className="text-xs text-gray-700">
                                                         {item.size
                                                             ? `Size: ${item.size} | `
                                                             : ""}
@@ -364,7 +388,7 @@ const OrderManagement = () => {
                                                 </div>
                                             </div>
 
-                                            <p className="font-semibold">
+                                            <p className="font-semibold text-gray-900">
                                                 {item.currency}{" "}
                                                 {(
                                                     Number(item.price || 0) *
@@ -376,9 +400,10 @@ const OrderManagement = () => {
                                 </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-gray-50 p-5">
+                            {/* Update Order Status */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-400 bg-gray-200 p-5">
                                 <div>
-                                    <label className="mb-1 block text-xs font-medium text-gray-500">
+                                    <label className="mb-2 block text-xs font-semibold text-gray-800">
                                         Update Order Status
                                     </label>
 
@@ -394,7 +419,7 @@ const OrderManagement = () => {
                                                 e.target.value
                                             )
                                         }
-                                        className="rounded-lg border bg-white px-3 py-2 text-sm"
+                                        className="rounded-lg border border-gray-500 bg-white px-3 py-2 text-sm font-medium text-gray-900 focus:border-gray-800 focus:outline-none focus:ring-1 focus:ring-gray-500"
                                     >
                                         {statusOptions.map(status => (
                                             <option
@@ -408,7 +433,7 @@ const OrderManagement = () => {
                                 </div>
 
                                 {updatingId === order._id && (
-                                    <p className="text-sm text-gray-500">
+                                    <p className="text-sm font-medium text-gray-800">
                                         Updating...
                                     </p>
                                 )}
