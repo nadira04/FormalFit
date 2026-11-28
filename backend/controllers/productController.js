@@ -3,11 +3,25 @@ const Product = require("../models/Product");
 
 const CLOTHING_SIZES = ["S", "M", "L", "XL", "XXL"];
 const SHOE_SIZES = ["39", "40", "41", "42", "43"];
+const getAllowedSizes = (category) => {
+    const normalizedCategory = category.trim().toLowerCase();
 
+    if (normalizedCategory === "shoes") {
+        return SHOE_SIZES;
+    }
+
+    if (normalizedCategory === "clothing" || normalizedCategory === "women's clothing") {
+        return CLOTHING_SIZES;
+    }
+
+    return [];
+};
 const prepareSizes = (sizes, category) => {
-    const allowedSizes = category === "Shoes"
-        ? SHOE_SIZES
-        : CLOTHING_SIZES;
+    const allowedSizes = getAllowedSizes(category);
+
+    if (allowedSizes.length === 0) {
+        throw new Error("This category does not support sizes");
+    }
 
     if (!Array.isArray(sizes) || sizes.length !== allowedSizes.length) {
         throw new Error("Please provide stock for all available sizes");

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import OrderManagement from "./OrderManagement";
 
 const API_URL = (
     import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
@@ -794,7 +795,8 @@ const Dashboard = ({ user, onBack }) => {
         ["permissions", "Permissions"],
         ["contacts", "Contact Messages"],
         ["subscribers", "Subscribers"],
-        ["products", "Products"]
+        ["products", "Products"],
+        ["orders", "Orders"]
     ];
 
     return (
@@ -854,7 +856,25 @@ const Dashboard = ({ user, onBack }) => {
                         ))}
                     </div>
                 )}
-
+                {isModerator && !isAdmin && (
+                    <div className="mb-6 flex flex-wrap gap-2 border-b pb-4">
+                        {[
+                            ["products", "Products"],
+                            ["orders", "Orders"]
+                        ].map(([value, label]) => (
+                            <button
+                                key={value}
+                                onClick={() => setTab(value)}
+                                className={`rounded-lg px-5 py-2 text-sm font-medium transition ${tab === value
+                                    ? "bg-black text-white"
+                                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                                    }`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                )}
                 {loading ? (
                     <div className="rounded-lg border border-gray-200 p-8 text-center text-sm text-gray-500">
                         Loading dashboard...
@@ -1682,6 +1702,7 @@ const Dashboard = ({ user, onBack }) => {
                                 )}
                             </section>
                         )}
+                        {tab === "orders" && <OrderManagement />}
                         {tab === "products" && (
                             <section>
                                 <h2 className="mb-6 text-xl font-semibold">
@@ -1733,474 +1754,477 @@ const Dashboard = ({ user, onBack }) => {
                         )}
                     </>
                 ) : (
-                    <section>
-                        <div className="rounded-lg border border-gray-200 p-6">
-                            <h2 className="text-xl font-semibold">
-                                My Account
-                            </h2>
+                    isModerator && !isAdmin && tab === "orders" ? (
+                        <OrderManagement />
+                    ) : (
+                        <section>
+                            <div className="rounded-lg border border-gray-200 p-6">
+                                <h2 className="text-xl font-semibold">
+                                    My Account
+                                </h2>
 
-                            <p className="mt-2 text-sm text-gray-500">
-                                Your dashboard features depend on your assigned role.
-                            </p>
+                                <p className="mt-2 text-sm text-gray-500">
+                                    Your dashboard features depend on your assigned role.
+                                </p>
 
-                            <p className="mt-3 text-sm">
-                                Email: {user?.email}
-                            </p>
+                                <p className="mt-3 text-sm">
+                                    Email: {user?.email}
+                                </p>
 
-                            <p className="mt-1 text-sm">
-                                Role: {roleName}
-                            </p>
-                        </div>
+                                <p className="mt-1 text-sm">
+                                    Role: {roleName}
+                                </p>
+                            </div>
 
-                        {(isModerator || isAdmin) && (
-                            <>
-                                <div className="mt-6 rounded-lg border border-gray-200 p-6">
-                                    <h2 className="text-xl font-semibold">
-                                        {editingProductId
-                                            ? "Edit Product"
-                                            : "Add New Product"}
-                                    </h2>
+                            {(isModerator || isAdmin) && (
+                                <>
+                                    <div className="mt-6 rounded-lg border border-gray-200 p-6">
+                                        <h2 className="text-xl font-semibold">
+                                            {editingProductId
+                                                ? "Edit Product"
+                                                : "Add New Product"}
+                                        </h2>
 
-                                    <p className="mt-2 text-sm text-gray-500">
-                                        Enter the product details below.
-                                    </p>
+                                        <p className="mt-2 text-sm text-gray-500">
+                                            Enter the product details below.
+                                        </p>
 
-                                    <form
-                                        onSubmit={saveProduct}
-                                        className="mt-6 space-y-5"
-                                    >
-                                        <div className="grid gap-5 sm:grid-cols-2">
-                                            <label className="block text-sm font-medium">
-                                                Product Name
-                                                <input
-                                                    value={productForm.name}
-                                                    onChange={(e) =>
-                                                        setProductForm((previous) => ({
-                                                            ...previous,
-                                                            name: e.target.value
-                                                        }))
-                                                    }
-                                                    placeholder="Enter product name"
-                                                    required
-                                                    className={inputClass}
-                                                />
-                                            </label>
-
-                                            <label className="block text-sm font-medium">
-                                                Category
-                                                <input
-                                                    value={productForm.category}
-                                                    onChange={(e) => {
-                                                        const category = e.target.value;
-                                                        const availableSizes = getAvailableSizes(category);
-
-                                                        setProductForm((previous) => ({
-                                                            ...previous,
-                                                            category,
-                                                            hasSizes: availableSizes.length > 0,
-                                                            sizes: availableSizes.map((size) => ({
-                                                                size,
-                                                                stockQuantity: "0"
-                                                            }))
-                                                        }));
-                                                    }}
-                                                    placeholder="e.g. Shirts, Trousers, Suits, Shoes"
-                                                    required
-                                                    className={inputClass}
-                                                />
-                                            </label>
-                                        </div>
-
-                                        <label className="block text-sm font-medium">
-                                            Description
-                                            <textarea
-                                                value={productForm.description}
-                                                onChange={(e) =>
-                                                    setProductForm({
-                                                        ...productForm,
-                                                        description: e.target.value
-                                                    })
-                                                }
-                                                rows={4}
-                                                required
-                                                className={inputClass}
-                                            />
-                                        </label>
-
-                                        <div className="grid gap-5 sm:grid-cols-2">
-                                            <label className="block text-sm font-medium">
-                                                Price
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    step="0.01"
-                                                    value={productForm.price}
-                                                    onChange={(e) =>
-                                                        setProductForm({
-                                                            ...productForm,
-                                                            price: e.target.value
-                                                        })
-                                                    }
-                                                    required
-                                                    className={inputClass}
-                                                />
-                                            </label>
-
-                                            <label className="block text-sm font-medium">
-                                                Currency
-                                                <select
-                                                    value={productForm.currency}
-                                                    onChange={(e) =>
-                                                        setProductForm({
-                                                            ...productForm,
-                                                            currency: e.target.value
-                                                        })
-                                                    }
-                                                    className={inputClass}
-                                                >
-                                                    <option value="USD">
-                                                        USD ($)
-                                                    </option>
-                                                    <option value="EUR">
-                                                        EUR (€)
-                                                    </option>
-                                                    <option value="GBP">
-                                                        GBP (£)
-                                                    </option>
-                                                    <option value="BDT">
-                                                        BDT (৳)
-                                                    </option>
-                                                </select>
-                                            </label>
-                                        </div>
-
-
-                                        {productForm.hasSizes ? (
-                                            <div className="space-y-3">
-                                                <p className="text-sm font-medium">Available Stock by Size</p>
-
-                                                {productForm.sizes.map((item, index) => (
-                                                    <label key={item.size} className="block text-sm font-medium">
-                                                        Size {item.size}
-                                                        <input
-                                                            type="number"
-                                                            min="0"
-                                                            step="1"
-                                                            value={item.stockQuantity}
-                                                            onChange={(e) => {
-                                                                const updatedSizes = productForm.sizes.map((item, i) =>
-                                                                    i === index
-                                                                        ? { ...item, stockQuantity: e.target.value }
-                                                                        : item
-                                                                );
-
-                                                                setProductForm({
-                                                                    ...productForm,
-                                                                    sizes: updatedSizes
-                                                                });
-
-
-                                                            }}
-                                                            placeholder={`Enter stock for ${item.size}`}
-                                                            required
-                                                            className={inputClass}
-                                                        />
-                                                    </label>
-                                                ))}
-
-                                                <p className="text-xs text-gray-500">
-                                                    Total Stock: {
-                                                        productForm.sizes.reduce(
-                                                            (total, item) => total + (Number(item.stockQuantity) || 0),
-                                                            0
-                                                        )
-                                                    }
-                                                </p>
-                                            </div>
-                                        ) : (
-                                            <label className="block text-sm font-medium">
-                                                Stock Quantity
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    step="1"
-                                                    value={productForm.stockQuantity}
-                                                    onChange={(e) =>
-                                                        setProductForm({
-                                                            ...productForm,
-                                                            stockQuantity: e.target.value
-                                                        })
-                                                    }
-                                                    placeholder="Enter available quantity"
-                                                    required
-                                                    className={inputClass}
-                                                />
-                                                <span className="mt-1 block text-xs text-gray-500">
-                                                    Enter the total number of available products.
-                                                </span>
-                                            </label>
-                                        )}
-
-                                        <label className="block text-sm font-medium">
-                                            Product Image URL
-                                            <input
-                                                type="url"
-                                                value={productForm.image}
-                                                onChange={(e) =>
-                                                    setProductForm({
-                                                        ...productForm,
-                                                        image: e.target.value
-                                                    })
-                                                }
-                                                placeholder="https://example.com/product.jpg"
-                                                required
-                                                className={inputClass}
-                                            />
-                                        </label>
-
-                                        {productForm.image && (
-                                            <div>
-                                                <p className="mb-2 text-sm font-medium">
-                                                    Image Preview
-                                                </p>
-
-                                                <img
-                                                    src={productForm.image}
-                                                    alt="Product preview"
-                                                    className="h-40 w-40 rounded-md border border-gray-200 object-cover"
-                                                    onError={(e) => {
-                                                        e.currentTarget.style.display = "none";
-                                                    }}
-                                                    onLoad={(e) => {
-                                                        e.currentTarget.style.display = "block";
-                                                    }}
-                                                />
-                                            </div>
-                                        )}
-
-                                        <div className="flex flex-wrap gap-2">
-                                            <button
-                                                type="submit"
-                                                disabled={productSaving}
-                                                className={buttonClass}
-                                            >
-                                                {productSaving
-                                                    ? "Saving..."
-                                                    : editingProductId
-                                                        ? "Update Product"
-                                                        : "Add Product"}
-                                            </button>
-
-                                            {editingProductId && (
-                                                <button
-                                                    type="button"
-                                                    onClick={cancelProductEdit}
-                                                    className={secondaryButtonClass}
-                                                >
-                                                    Cancel Edit
-                                                </button>
-                                            )}
-                                        </div>
-                                    </form>
-                                </div>
-
-                                <div className="mt-6 rounded-lg border border-gray-200 p-6">
-                                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                                        <div>
-                                            <h2 className="text-xl font-semibold">
-                                                All Products
-                                            </h2>
-
-                                            <p className="mt-1 text-sm text-gray-500">
-                                                View, edit or delete products.
-                                            </p>
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                loadProducts().catch((err) =>
-                                                    setError(err.message)
-                                                )
-                                            }
-                                            className={secondaryButtonClass}
+                                        <form
+                                            onSubmit={saveProduct}
+                                            className="mt-6 space-y-5"
                                         >
-                                            Refresh Products
-                                        </button>
+                                            <div className="grid gap-5 sm:grid-cols-2">
+                                                <label className="block text-sm font-medium">
+                                                    Product Name
+                                                    <input
+                                                        value={productForm.name}
+                                                        onChange={(e) =>
+                                                            setProductForm((previous) => ({
+                                                                ...previous,
+                                                                name: e.target.value
+                                                            }))
+                                                        }
+                                                        placeholder="Enter product name"
+                                                        required
+                                                        className={inputClass}
+                                                    />
+                                                </label>
+
+                                                <label className="block text-sm font-medium">
+                                                    Category
+                                                    <input
+                                                        value={productForm.category}
+                                                        onChange={(e) => {
+                                                            const category = e.target.value;
+                                                            const availableSizes = getAvailableSizes(category);
+
+                                                            setProductForm((previous) => ({
+                                                                ...previous,
+                                                                category,
+                                                                hasSizes: availableSizes.length > 0,
+                                                                sizes: availableSizes.map((size) => ({
+                                                                    size,
+                                                                    stockQuantity: "0"
+                                                                }))
+                                                            }));
+                                                        }}
+                                                        placeholder="e.g. Shirts, Trousers, Suits, Shoes"
+                                                        required
+                                                        className={inputClass}
+                                                    />
+                                                </label>
+                                            </div>
+
+                                            <label className="block text-sm font-medium">
+                                                Description
+                                                <textarea
+                                                    value={productForm.description}
+                                                    onChange={(e) =>
+                                                        setProductForm({
+                                                            ...productForm,
+                                                            description: e.target.value
+                                                        })
+                                                    }
+                                                    rows={4}
+                                                    required
+                                                    className={inputClass}
+                                                />
+                                            </label>
+
+                                            <div className="grid gap-5 sm:grid-cols-2">
+                                                <label className="block text-sm font-medium">
+                                                    Price
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        value={productForm.price}
+                                                        onChange={(e) =>
+                                                            setProductForm({
+                                                                ...productForm,
+                                                                price: e.target.value
+                                                            })
+                                                        }
+                                                        required
+                                                        className={inputClass}
+                                                    />
+                                                </label>
+
+                                                <label className="block text-sm font-medium">
+                                                    Currency
+                                                    <select
+                                                        value={productForm.currency}
+                                                        onChange={(e) =>
+                                                            setProductForm({
+                                                                ...productForm,
+                                                                currency: e.target.value
+                                                            })
+                                                        }
+                                                        className={inputClass}
+                                                    >
+                                                        <option value="USD">
+                                                            USD ($)
+                                                        </option>
+                                                        <option value="EUR">
+                                                            EUR (€)
+                                                        </option>
+                                                        <option value="GBP">
+                                                            GBP (£)
+                                                        </option>
+                                                        <option value="BDT">
+                                                            BDT (৳)
+                                                        </option>
+                                                    </select>
+                                                </label>
+                                            </div>
+
+
+                                            {productForm.hasSizes ? (
+                                                <div className="space-y-3">
+                                                    <p className="text-sm font-medium">Available Stock by Size</p>
+
+                                                    {productForm.sizes.map((item, index) => (
+                                                        <label key={item.size} className="block text-sm font-medium">
+                                                            Size {item.size}
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="1"
+                                                                value={item.stockQuantity}
+                                                                onChange={(e) => {
+                                                                    const updatedSizes = productForm.sizes.map((item, i) =>
+                                                                        i === index
+                                                                            ? { ...item, stockQuantity: e.target.value }
+                                                                            : item
+                                                                    );
+
+                                                                    setProductForm({
+                                                                        ...productForm,
+                                                                        sizes: updatedSizes
+                                                                    });
+
+
+                                                                }}
+                                                                placeholder={`Enter stock for ${item.size}`}
+                                                                required
+                                                                className={inputClass}
+                                                            />
+                                                        </label>
+                                                    ))}
+
+                                                    <p className="text-xs text-gray-500">
+                                                        Total Stock: {
+                                                            productForm.sizes.reduce(
+                                                                (total, item) => total + (Number(item.stockQuantity) || 0),
+                                                                0
+                                                            )
+                                                        }
+                                                    </p>
+                                                </div>
+                                            ) : (
+                                                <label className="block text-sm font-medium">
+                                                    Stock Quantity
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        step="1"
+                                                        value={productForm.stockQuantity}
+                                                        onChange={(e) =>
+                                                            setProductForm({
+                                                                ...productForm,
+                                                                stockQuantity: e.target.value
+                                                            })
+                                                        }
+                                                        placeholder="Enter available quantity"
+                                                        required
+                                                        className={inputClass}
+                                                    />
+                                                    <span className="mt-1 block text-xs text-gray-500">
+                                                        Enter the total number of available products.
+                                                    </span>
+                                                </label>
+                                            )}
+
+                                            <label className="block text-sm font-medium">
+                                                Product Image URL
+                                                <input
+                                                    type="url"
+                                                    value={productForm.image}
+                                                    onChange={(e) =>
+                                                        setProductForm({
+                                                            ...productForm,
+                                                            image: e.target.value
+                                                        })
+                                                    }
+                                                    placeholder="https://example.com/product.jpg"
+                                                    required
+                                                    className={inputClass}
+                                                />
+                                            </label>
+
+                                            {productForm.image && (
+                                                <div>
+                                                    <p className="mb-2 text-sm font-medium">
+                                                        Image Preview
+                                                    </p>
+
+                                                    <img
+                                                        src={productForm.image}
+                                                        alt="Product preview"
+                                                        className="h-40 w-40 rounded-md border border-gray-200 object-cover"
+                                                        onError={(e) => {
+                                                            e.currentTarget.style.display = "none";
+                                                        }}
+                                                        onLoad={(e) => {
+                                                            e.currentTarget.style.display = "block";
+                                                        }}
+                                                    />
+                                                </div>
+                                            )}
+
+                                            <div className="flex flex-wrap gap-2">
+                                                <button
+                                                    type="submit"
+                                                    disabled={productSaving}
+                                                    className={buttonClass}
+                                                >
+                                                    {productSaving
+                                                        ? "Saving..."
+                                                        : editingProductId
+                                                            ? "Update Product"
+                                                            : "Add Product"}
+                                                </button>
+
+                                                {editingProductId && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={cancelProductEdit}
+                                                        className={secondaryButtonClass}
+                                                    >
+                                                        Cancel Edit
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </form>
                                     </div>
 
-                                    <p className="mb-4 text-sm text-gray-500">
-                                        Total Products: {products.length}
-                                    </p>
+                                    <div className="mt-6 rounded-lg border border-gray-200 p-6">
+                                        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                                            <div>
+                                                <h2 className="text-xl font-semibold">
+                                                    All Products
+                                                </h2>
 
-                                    {products.length === 0 ? (
-                                        <p className="py-8 text-center text-gray-500">
-                                            No products found.
+                                                <p className="mt-1 text-sm text-gray-500">
+                                                    View, edit or delete products.
+                                                </p>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    loadProducts().catch((err) =>
+                                                        setError(err.message)
+                                                    )
+                                                }
+                                                className={secondaryButtonClass}
+                                            >
+                                                Refresh Products
+                                            </button>
+                                        </div>
+
+                                        <p className="mb-4 text-sm text-gray-500">
+                                            Total Products: {products.length}
                                         </p>
-                                    ) : (
-                                        <div className="overflow-x-auto">
-                                            <table className="w-full min-w-[950px] text-left text-sm">
-                                                <thead className="border-b border-gray-200 bg-gray-50">
-                                                    <tr>
-                                                        <th className="px-4 py-3">
-                                                            Product
-                                                        </th>
-                                                        <th className="px-4 py-3">
-                                                            Category
-                                                        </th>
-                                                        <th className="px-4 py-3">
-                                                            Price
-                                                        </th>
-                                                        <th className="px-4 py-3">
-                                                            Available Stock
-                                                        </th>
-                                                        <th className="px-4 py-3">
-                                                            Sold Quantity
-                                                        </th>
-                                                        <th className="px-4 py-3">
-                                                            Actions
-                                                        </th>
-                                                    </tr>
-                                                </thead>
 
-                                                <tbody className="divide-y divide-gray-100">
-                                                    {products.map((product) => (
-                                                        <tr key={product._id}>
-                                                            <td className="px-4 py-3">
-                                                                <div className="flex items-center gap-3">
-                                                                    <img
-                                                                        src={product.image}
-                                                                        alt={product.name}
-                                                                        className="h-14 w-14 rounded object-cover"
-                                                                    />
+                                        {products.length === 0 ? (
+                                            <p className="py-8 text-center text-gray-500">
+                                                No products found.
+                                            </p>
+                                        ) : (
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full min-w-[950px] text-left text-sm">
+                                                    <thead className="border-b border-gray-200 bg-gray-50">
+                                                        <tr>
+                                                            <th className="px-4 py-3">
+                                                                Product
+                                                            </th>
+                                                            <th className="px-4 py-3">
+                                                                Category
+                                                            </th>
+                                                            <th className="px-4 py-3">
+                                                                Price
+                                                            </th>
+                                                            <th className="px-4 py-3">
+                                                                Available Stock
+                                                            </th>
+                                                            <th className="px-4 py-3">
+                                                                Sold Quantity
+                                                            </th>
+                                                            <th className="px-4 py-3">
+                                                                Actions
+                                                            </th>
+                                                        </tr>
+                                                    </thead>
 
-                                                                    <div>
-                                                                        <p className="font-medium">
-                                                                            {product.name}
-                                                                        </p>
+                                                    <tbody className="divide-y divide-gray-100">
+                                                        {products.map((product) => (
+                                                            <tr key={product._id}>
+                                                                <td className="px-4 py-3">
+                                                                    <div className="flex items-center gap-3">
+                                                                        <img
+                                                                            src={product.image}
+                                                                            alt={product.name}
+                                                                            className="h-14 w-14 rounded object-cover"
+                                                                        />
 
-                                                                        <p className="mt-1 max-w-xs truncate text-xs text-gray-500">
-                                                                            {product.description}
-                                                                        </p>
-                                                                    </div>
-                                                                </div>
-                                                            </td>
-
-                                                            <td className="px-4 py-3">
-                                                                {product.category}
-                                                            </td>
-
-                                                            <td className="whitespace-nowrap px-4 py-3">
-                                                                {product.currency === "BDT"
-                                                                    ? "৳"
-                                                                    : product.currency === "EUR"
-                                                                        ? "€"
-                                                                        : product.currency === "GBP"
-                                                                            ? "£"
-                                                                            : "$"}
-                                                                {product.price}
-                                                            </td>
-
-
-                                                            <td className="px-4 py-3">
-                                                                <div className="flex flex-col gap-3">
-
-                                                                    {/* Total Stock */}
-                                                                    <span className="font-semibold">
-                                                                        {product.stockQuantity ?? 0} pcs Total
-                                                                    </span>
-
-                                                                    {/* Size Wise Stock */}
-                                                                    {product.sizes?.length > 0 && (
                                                                         <div>
-                                                                            <p className="mb-2 text-xs font-medium text-gray-500">
-                                                                                Available by Size
+                                                                            <p className="font-medium">
+                                                                                {product.name}
                                                                             </p>
 
-                                                                            <div className="flex flex-wrap gap-1.5">
-                                                                                {product.sizes.map((item) => (
-                                                                                    <span
-                                                                                        key={item.size}
-                                                                                        className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${item.stockQuantity === 0
+                                                                            <p className="mt-1 max-w-xs truncate text-xs text-gray-500">
+                                                                                {product.description}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                </td>
+
+                                                                <td className="px-4 py-3">
+                                                                    {product.category}
+                                                                </td>
+
+                                                                <td className="whitespace-nowrap px-4 py-3">
+                                                                    {product.currency === "BDT"
+                                                                        ? "৳"
+                                                                        : product.currency === "EUR"
+                                                                            ? "€"
+                                                                            : product.currency === "GBP"
+                                                                                ? "£"
+                                                                                : "$"}
+                                                                    {product.price}
+                                                                </td>
+
+
+                                                                <td className="px-4 py-3">
+                                                                    <div className="flex flex-col gap-3">
+
+                                                                        {/* Total Stock */}
+                                                                        <span className="font-semibold">
+                                                                            {product.stockQuantity ?? 0} pcs Total
+                                                                        </span>
+
+                                                                        {/* Size Wise Stock */}
+                                                                        {product.sizes?.length > 0 && (
+                                                                            <div>
+                                                                                <p className="mb-2 text-xs font-medium text-gray-500">
+                                                                                    Available by Size
+                                                                                </p>
+
+                                                                                <div className="flex flex-wrap gap-1.5">
+                                                                                    {product.sizes.map((item) => (
+                                                                                        <span
+                                                                                            key={item.size}
+                                                                                            className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${item.stockQuantity === 0
                                                                                                 ? "bg-red-100 text-red-700"
                                                                                                 : item.stockQuantity <= 2
                                                                                                     ? "bg-yellow-100 text-yellow-700"
                                                                                                     : "bg-green-100 text-green-700"
-                                                                                            }`}
-                                                                                    >
-                                                                                        {item.size}: {item.stockQuantity}
-                                                                                    </span>
-                                                                                ))}
+                                                                                                }`}
+                                                                                        >
+                                                                                            {item.size}: {item.stockQuantity}
+                                                                                        </span>
+                                                                                    ))}
+                                                                                </div>
                                                                             </div>
-                                                                        </div>
-                                                                    )}
+                                                                        )}
 
-                                                                    {/* Stock Status */}
-                                                                    <span
-                                                                        className={`w-fit rounded-full px-2.5 py-1 text-xs font-medium ${(product.stockQuantity ?? 0) === 0
+                                                                        {/* Stock Status */}
+                                                                        <span
+                                                                            className={`w-fit rounded-full px-2.5 py-1 text-xs font-medium ${(product.stockQuantity ?? 0) === 0
                                                                                 ? "bg-red-100 text-red-700"
                                                                                 : (product.stockQuantity ?? 0) <= 5
                                                                                     ? "bg-yellow-100 text-yellow-700"
                                                                                     : "bg-green-100 text-green-700"
-                                                                            }`}
-                                                                    >
-                                                                        {(product.stockQuantity ?? 0) === 0
-                                                                            ? "Out of Stock"
-                                                                            : (product.stockQuantity ?? 0) <= 5
-                                                                                ? "Low Stock"
-                                                                                : "In Stock"}
-                                                                    </span>
+                                                                                }`}
+                                                                        >
+                                                                            {(product.stockQuantity ?? 0) === 0
+                                                                                ? "Out of Stock"
+                                                                                : (product.stockQuantity ?? 0) <= 5
+                                                                                    ? "Low Stock"
+                                                                                    : "In Stock"}
+                                                                        </span>
 
-                                                                </div>
-                                                            </td>
+                                                                    </div>
+                                                                </td>
 
 
-                                                            <td className="px-4 py-3">
-                                                                {product.soldQuantity ?? 0} pcs
-                                                            </td>
+                                                                <td className="px-4 py-3">
+                                                                    {product.soldQuantity ?? 0} pcs
+                                                                </td>
 
-                                                            <td className="px-4 py-3">
-                                                                <div className="flex gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            editProduct(product)
-                                                                        }
-                                                                        className={secondaryButtonClass}
-                                                                    >
-                                                                        Edit
-                                                                    </button>
+                                                                <td className="px-4 py-3">
+                                                                    <div className="flex gap-2">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                editProduct(product)
+                                                                            }
+                                                                            className={secondaryButtonClass}
+                                                                        >
+                                                                            Edit
+                                                                        </button>
 
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            removeProduct(product)
-                                                                        }
-                                                                        className={deleteButtonClass}
-                                                                    >
-                                                                        Delete
-                                                                    </button>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                removeProduct(product)
+                                                                            }
+                                                                            className={deleteButtonClass}
+                                                                        >
+                                                                            Delete
+                                                                        </button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+
+                            {!(isModerator || isAdmin) && (
+                                <div className="mt-6 rounded-lg border border-gray-200 p-6">
+                                    <p className="text-sm text-gray-600">
+                                        No additional dashboard features are available for your current role.
+                                    </p>
                                 </div>
-                            </>
-                        )}
-
-                        {!(isModerator || isAdmin) && (
-                            <div className="mt-6 rounded-lg border border-gray-200 p-6">
-                                <p className="text-sm text-gray-600">
-                                    No additional dashboard features are available for your current role.
-                                </p>
-                            </div>
-                        )}
-                    </section>
-                )}
+                            )}
+                        </section>
+                    ))}
                 {editingUser && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
 

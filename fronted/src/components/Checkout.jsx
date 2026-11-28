@@ -1,0 +1,380 @@
+
+import React, { useState } from "react";
+
+const API_URL = import.meta.env.VITE_API_URL || "https://formalfit.onrender.com";
+
+const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
+    const { product, size, quantity } = orderDetails;
+
+    const [loading, setLoading] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState("COD");
+
+    const [delivery, setDelivery] = useState({
+        fullName: user?.name || "",
+        email: user?.email || "",
+        phone: "",
+        address: "",
+        city: "",
+        postalCode: "",
+        country: "Bangladesh"
+    });
+
+    const currencySymbol =
+        product.currency === "BDT" ? "৳" :
+            product.currency === "EUR" ? "€" :
+                product.currency === "GBP" ? "£" : "$";
+
+    const totalAmount = Number(product.price) * Number(quantity);
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+
+        setDelivery((prev) => ({
+            ...prev,
+            [name]: value
+        }));
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        const token = localStorage.getItem("token");
+
+        if (!token) {
+            showToast("Please login before placing an order.", "error");
+            return;
+        }
+
+        setLoading(true);
+
+        try {
+            const response = await fetch(`${API_URL}/api/orders`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    productId: product._id,
+                    size: size || null,
+                    quantity: Number(quantity),
+                    delivery,
+                    paymentMethod
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Failed to place order.");
+            }
+
+            if (paymentMethod === "SSLCommerz") {
+                if (!data.paymentUrl) {
+                    throw new Error("Payment gateway URL was not received.");
+                }
+
+                window.location.href = data.paymentUrl;
+                return;
+            }
+
+            showToast("Your order has been placed successfully!");
+
+            onOrderPlaced(data.order);
+
+        } catch (error) {
+            showToast(error.message || "Something went wrong.", "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const inputClass =
+        "mt-2 w-full rounded-md border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-black";
+
+    return (
+        <section className="mx-auto min-h-screen max-w-6xl px-4 py-10 sm:px-8">
+
+            <button
+                type="button"
+                onClick={onBack}
+                className="mb-8 text-sm text-gray-600 hover:text-black"
+            >
+                ← Back to Product
+            </button>
+
+            <h1 className="text-3xl font-semibold text-gray-900">
+                Checkout
+            </h1>
+
+            <p className="mt-2 text-sm text-gray-500">
+                Complete your delivery information to place your order.
+            </p>
+
+            <form onSubmit={handleSubmit} className="mt-10 grid gap-10 lg:grid-cols-3">
+
+                {/* Delivery Information */}
+                <div className="space-y-6 lg:col-span-2">
+
+                    <div className="rounded-lg border border-gray-200 p-5 sm:p-7">
+
+                        <h2 className="text-xl font-semibold">
+                            Delivery Information
+                        </h2>
+
+                        <div className="mt-6 grid gap-5 sm:grid-cols-2">
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    Full Name *
+                                </label>
+                                <input
+                                    type="text"
+                                    name="fullName"
+                                    value={delivery.fullName}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="Enter your full name"
+                                    required
+                                    maxLength={100}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    Email Address *
+                                </label>
+                                <input
+                                    type="email"
+                                    name="email"
+                                    value={delivery.email}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="Enter your email"
+                                    required
+                                    maxLength={150}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    Phone Number *
+                                </label>
+                                <input
+                                    type="tel"
+                                    name="phone"
+                                    value={delivery.phone}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="01XXXXXXXXX"
+                                    required
+                                    maxLength={20}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    City *
+                                </label>
+                                <input
+                                    type="text"
+                                    name="city"
+                                    value={delivery.city}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="Enter your city"
+                                    required
+                                    maxLength={100}
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className="text-sm font-medium">
+                                    Full Address *
+                                </label>
+                                <textarea
+                                    name="address"
+                                    value={delivery.address}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="House, road, area, etc."
+                                    rows="3"
+                                    required
+                                    maxLength={500}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    Postal Code
+                                </label>
+                                <input
+                                    type="text"
+                                    name="postalCode"
+                                    value={delivery.postalCode}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    placeholder="Enter postal code"
+                                    maxLength={20}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-medium">
+                                    Country *
+                                </label>
+                                <input
+                                    type="text"
+                                    name="country"
+                                    value={delivery.country}
+                                    onChange={handleChange}
+                                    className={inputClass}
+                                    required
+                                    maxLength={100}
+                                />
+                            </div>
+
+                        </div>
+                    </div>
+
+                    {/* Payment Method */}
+                    <div className="rounded-lg border border-gray-200 p-5 sm:p-7">
+
+                        <h2 className="text-xl font-semibold">
+                            Payment Method
+                        </h2>
+
+                        <div className="mt-5 space-y-4">
+
+                            <label className={`flex cursor-pointer items-center gap-4 rounded-lg border p-4 transition ${paymentMethod === "COD"
+                                    ? "border-black bg-gray-50"
+                                    : "border-gray-200"
+                                }`}>
+                                <input
+                                    type="radio"
+                                    name="paymentMethod"
+                                    value="COD"
+                                    checked={paymentMethod === "COD"}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                    className="h-4 w-4 accent-black"
+                                />
+
+                                <div>
+                                    <p className="font-medium">
+                                        Cash on Delivery
+                                    </p>
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Pay when your product arrives.
+                                    </p>
+                                </div>
+                            </label>
+
+                            <label className={`flex cursor-pointer items-center gap-4 rounded-lg border p-4 transition ${paymentMethod === "SSLCommerz"
+                                    ? "border-black bg-gray-50"
+                                    : "border-gray-200"
+                                }`}>
+                                <input
+                                    type="radio"
+                                    name="paymentMethod"
+                                    value="SSLCommerz"
+                                    checked={paymentMethod === "SSLCommerz"}
+                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                    className="h-4 w-4 accent-black"
+                                />
+
+                                <div>
+                                    <p className="font-medium">
+                                        Online Payment
+                                    </p>
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Pay securely through SSLCommerz.
+                                    </p>
+                                </div>
+                            </label>
+
+                        </div>
+                    </div>
+                </div>
+
+                {/* Order Summary */}
+                <div>
+                    <div className="sticky top-6 rounded-lg border border-gray-200 p-5">
+
+                        <h2 className="text-xl font-semibold">
+                            Order Summary
+                        </h2>
+
+                        <div className="mt-6 flex gap-4">
+
+                            <img
+                                src={product.image}
+                                alt={product.name}
+                                className="h-24 w-20 rounded-md bg-gray-100 object-cover"
+                            />
+
+                            <div className="flex-1">
+                                <h3 className="font-medium">
+                                    {product.name}
+                                </h3>
+
+                                {size && (
+                                    <p className="mt-1 text-sm text-gray-500">
+                                        Size: {size}
+                                    </p>
+                                )}
+
+                                <p className="mt-1 text-sm text-gray-500">
+                                    Quantity: {quantity}
+                                </p>
+
+                                <p className="mt-2 font-semibold">
+                                    {currencySymbol}
+                                    {Number(product.price).toLocaleString()}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="my-6 border-t border-gray-200" />
+
+                        <div className="flex justify-between text-sm">
+                            <span className="text-gray-500">Subtotal</span>
+                            <span>
+                                {currencySymbol}
+                                {totalAmount.toLocaleString()}
+                            </span>
+                        </div>
+
+                        <div className="mt-4 flex justify-between text-lg font-semibold">
+                            <span>Total</span>
+                            <span>
+                                {currencySymbol}
+                                {totalAmount.toLocaleString()}
+                            </span>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="mt-7 w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                        >
+                            {loading
+                                ? "Processing..."
+                                : paymentMethod === "COD"
+                                    ? "Place Order"
+                                    : "Proceed to Payment"
+                            }
+                        </button>
+
+                        <p className="mt-4 text-center text-xs leading-5 text-gray-500">
+                            Your order information will be securely processed.
+                        </p>
+
+                    </div>
+                </div>
+
+            </form>
+        </section>
+    );
+};
+
+export default Checkout;
