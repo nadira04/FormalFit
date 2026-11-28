@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 
 const API_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
+  import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
 const LatestCollections = ({ onProductClick }) => {
@@ -42,8 +42,24 @@ const LatestCollections = ({ onProductClick }) => {
     ? products
     : products.filter((product) => product.category === category);
 
+  const handleProductClick = (product) => {
+    if (onProductClick) {
+      onProductClick(product);
+    }
+  };
+
+  const getCurrencySymbol = (currency) => {
+    switch (currency) {
+      case "BDT": return "৳";
+      case "EUR": return "€";
+      case "GBP": return "£";
+      default: return "$";
+    }
+  };
+
   return (
     <div className="my-10 px-4 sm:px-[5vw] md:px-[7vw] lg:px-[9vw]">
+
       <div className="text-center py-8 text-3xl">
         <div className="inline-flex gap-2 items-center mb-3">
           <p className="text-gray-500 font-medium">
@@ -64,8 +80,8 @@ const LatestCollections = ({ onProductClick }) => {
             key={item}
             onClick={() => setCategory(item)}
             className={`px-4 py-2 rounded-full border text-sm transition ${category === item
-              ? "bg-black text-white border-black"
-              : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+                ? "bg-black text-white border-black"
+                : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
               }`}
           >
             {item}
@@ -87,25 +103,35 @@ const LatestCollections = ({ onProductClick }) => {
           {filteredProducts.map((item) => (
             <div
               key={item._id || item.id}
-              onClick={() => onProductClick(item)}
-              className="text-gray-700 cursor-pointer"
+              className="text-gray-700"
             >
-              <div className="overflow-hidden bg-gray-100 rounded-sm">
-                <img
-                  src={item.image}
-                  alt={item.name}
-                  className="hover:scale-110 transition ease-in-out duration-300 w-full h-64 object-cover"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => handleProductClick(item)}
+                className="block w-full text-left cursor-pointer"
+                aria-label={`View ${item.name} details`}
+              >
+                <div className="overflow-hidden bg-gray-100 rounded-sm">
+                  <img
+                    src={item.image}
+                    alt={item.name}
+                    className="hover:scale-110 transition ease-in-out duration-300 w-full h-64 object-cover"
+                  />
+                </div>
 
-              <p className="pt-3 pb-1 text-sm truncate">{item.name}</p>
+                <p className="pt-3 pb-1 text-sm truncate hover:text-pink-500 transition">
+                  {item.name}
+                </p>
+              </button>
 
               <p className="text-sm font-medium">
-                {item.currency === "BDT" ? "৳" : item.currency === "EUR" ? "€" : item.currency === "GBP" ? "£" : "$"}
+                {getCurrencySymbol(item.currency)}
                 {item.price}
               </p>
 
-              <p className="text-xs text-gray-500 mt-1">{item.category}</p>
+              <p className="text-xs text-gray-500 mt-1">
+                {item.category}
+              </p>
             </div>
           ))}
         </div>

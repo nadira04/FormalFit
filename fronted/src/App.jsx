@@ -269,7 +269,7 @@ function App() {
       default:
         return (
           <>
-            <Hero />
+            <Hero onProductClick={handleProductClick} />
 
             <LatestCollections
               onProductClick={handleProductClick}
