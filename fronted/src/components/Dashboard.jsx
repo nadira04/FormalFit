@@ -67,6 +67,12 @@ const Dashboard = ({ user, onBack }) => {
     const [permissions, setPermissions] = useState([]);
     const [products, setProducts] = useState([]);
     const [myOrders, setMyOrders] = useState([]);
+    const [rewardStatus, setRewardStatus] = useState({
+        isSubscriber: false,
+        rewardPoints: 0,
+        canRedeem: false
+    });
+    const [rewardLoading, setRewardLoading] = useState(false);
     const [myOrdersLoading, setMyOrdersLoading] = useState(false);
     const [contacts, setContacts] = useState([]);
     const [subscribers, setSubscribers] = useState([]);
@@ -146,6 +152,7 @@ const Dashboard = ({ user, onBack }) => {
 
         setProducts(Array.isArray(data) ? data : data.products || []);
     }, []);
+
     const loadMyOrders = useCallback(async () => {
         setMyOrdersLoading(true);
 
@@ -169,7 +176,29 @@ const Dashboard = ({ user, onBack }) => {
             setMyOrdersLoading(false);
         }
     }, [token]);
+    const loadRewardStatus = useCallback(async () => {
+        setRewardLoading(true);
 
+        try {
+            const response = await fetch(`${API_URL}/api/orders/rewards/status`, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Failed to load reward points");
+            }
+
+            setRewardStatus(data);
+        } catch (error) {
+            console.error("Reward Status Error:", error);
+        } finally {
+            setRewardLoading(false);
+        }
+    }, [token]);
     const loadContacts = useCallback(async () => {
         setContactLoading(true);
 
@@ -275,9 +304,7 @@ const Dashboard = ({ user, onBack }) => {
             if (isModerator || isAdmin) {
                 await loadProducts();
             }
-            if (!isAdmin && !isModerator) {
-                await loadMyOrders();
-            }
+
         } catch (err) {
             setError(err.message);
             console.error("Dashboard API Error:", err);
@@ -289,7 +316,12 @@ const Dashboard = ({ user, onBack }) => {
     useEffect(() => {
         loadData();
     }, [loadData]);
-
+    useEffect(() => {
+        if (!isAdmin && !isModerator) {
+            loadMyOrders();
+            loadRewardStatus();
+        }
+    }, [isAdmin, isModerator, loadMyOrders, loadRewardStatus]);
     const showNotice = (message) => {
         setNotice(message);
         setError("");
@@ -1802,6 +1834,60 @@ const Dashboard = ({ user, onBack }) => {
                                     Role: {roleName}
                                 </p>
                             </div>
+                            {!(isModerator || isAdmin) && (
+                                <section className="mt-6 rounded-xl border border-gray-200 bg-white p-6">
+                                    <div className="flex flex-wrap items-center justify-between gap-4">
+                                        <div>
+                                            <p className="text-sm font-medium text-gray-500">
+                                                FORMALFIT REWARDS
+                                            </p>
+                                            <h2 className="mt-2 text-2xl font-bold">
+                                                {rewardLoading
+                                                    ? "Loading..."
+                                                    : `${rewardStatus.rewardPoints || 0} Points`}
+                                            </h2>
+                                            <p className="mt-2 text-sm text-gray-500">
+                                                Earn 10 points with every successful purchase.
+                                            </p>
+                                        </div>
+
+                                        <div className="rounded-lg bg-green-50 px-5 py-4 text-center">
+                                            <p className="text-2xl font-bold text-green-700">10%</p>
+                                            <p className="text-xs text-green-700">Discount</p>
+                                        </div>
+                                    </div>
+
+                                    {!rewardLoading && rewardStatus.isSubscriber && (
+                                        <>
+                                            <div className="mt-5 h-3 overflow-hidden rounded-full bg-gray-200">
+                                                <div
+                                                    className="h-full rounded-full bg-green-600 transition-all"
+                                                    style={{
+                                                        width: `${Math.min(
+                                                            ((rewardStatus.rewardPoints || 0) / 1000) * 100,
+                                                            100
+                                                        )}%`
+                                                    }}
+                                                />
+                                            </div>
+
+                                            <div className="mt-2 flex justify-between text-xs text-gray-500">
+                                                <span>{rewardStatus.rewardPoints || 0} Points</span>
+                                                <span>1000 Points</span>
+                                            </div>
+
+                                            <p className="mt-4 text-sm text-gray-600">
+                                                {rewardStatus.canRedeem
+                                                    ? "Congratulations! You can redeem 1000 points for a 10% discount on your next order."
+                                                    : `Earn ${Math.max(
+                                                        0,
+                                                        1000 - (rewardStatus.rewardPoints || 0)
+                                                    )} more points to unlock a 10% discount.`}
+                                            </p>
+                                        </>
+                                    )}
+                                </section>
+                            )}
                             {!(isModerator || isAdmin) && (
                                 <section className="mt-6">
                                     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">

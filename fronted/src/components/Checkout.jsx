@@ -1,11 +1,13 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 const API_URL = (
     import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
 ).replace(/\/$/, "");
 
 const DELIVERY_CHARGE = 2;
+const REQUIRED_REWARD_POINTS = 1000;
+const REWARD_DISCOUNT_PERCENT = 10;
 
 const countries = [
     { name: "Bangladesh", code: "+880", flag: "🇧🇩", min: 10, max: 10, pattern: /^[1-9]\d{9}$/ },
@@ -25,7 +27,6 @@ const Checkout = ({
     showToast,
     onOrderPlaced
 }) => {
-    // Support both cart checkout and old single-product checkout
     const items = orderDetails?.items?.length
         ? orderDetails.items
         : orderDetails?.product
@@ -43,6 +44,17 @@ const Checkout = ({
     const [phone, setPhone] = useState("");
     const [phoneError, setPhoneError] = useState("");
 
+    // Reward Points
+    const [rewardStatus, setRewardStatus] = useState({
+        isSubscriber: false,
+        rewardPoints: 0,
+        canRedeem: false
+    });
+
+    const [rewardLoading, setRewardLoading] = useState(true);
+    const [rewardError, setRewardError] = useState(false);
+    const [redeemRewardPoints, setRedeemRewardPoints] = useState(false);
+
     const [delivery, setDelivery] = useState({
         fullName: user?.name || "",
         email: user?.email || "",
@@ -52,17 +64,109 @@ const Checkout = ({
         country: "Bangladesh"
     });
 
+    // Load reward points
+    useEffect(() => {
+        let isMounted = true;
+
+        const loadRewardStatus = async () => {
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                if (isMounted) {
+                    setRewardError(true);
+                    setRewardLoading(false);
+                }
+                return;
+            }
+
+            try {
+                const response = await fetch(
+                    `${API_URL}/api/orders/rewards/status`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        }
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.message || "Failed to load reward points"
+                    );
+                }
+
+                if (isMounted) {
+                    const points = Number(data.rewardPoints || 0);
+
+                    setRewardStatus({
+                        isSubscriber: data.isSubscriber === true,
+                        rewardPoints: points,
+                        canRedeem:
+                            data.isSubscriber === true &&
+                            points >= REQUIRED_REWARD_POINTS
+                    });
+
+                    setRewardError(false);
+                }
+            } catch (error) {
+                console.error("Reward Status Error:", error);
+
+                if (isMounted) {
+                    setRewardError(true);
+                    setRedeemRewardPoints(false);
+                }
+            } finally {
+                if (isMounted) {
+                    setRewardLoading(false);
+                }
+            }
+        };
+
+        loadRewardStatus();
+
+        return () => {
+            isMounted = false;
+        };
+    }, []);
+
     const selectedCountry = countries.find(
         (item) => item.code === countryCode
     ) || countries[0];
 
+    // Calculate subtotal
     const subtotal = items.reduce((total, item) => {
         return total +
             Number(item.product?.price || 0) *
             Number(item.quantity || 1);
     }, 0);
 
-    const totalAmount = subtotal + DELIVERY_CHARGE;
+    const currentPoints = Number(rewardStatus.rewardPoints || 0);
+
+    const pointsNeeded = Math.max(
+        0,
+        REQUIRED_REWARD_POINTS - currentPoints
+    );
+
+    const canRedeemRewards =
+        !rewardError &&
+        rewardStatus.isSubscriber &&
+        currentPoints >= REQUIRED_REWARD_POINTS;
+
+    // Calculate reward discount
+    const rewardDiscount =
+        redeemRewardPoints && canRedeemRewards
+            ? Number(
+                (subtotal * REWARD_DISCOUNT_PERCENT / 100).toFixed(2)
+            )
+            : 0;
+
+    // Delivery charge is not discounted
+    const totalAmount = Math.max(
+        0,
+        subtotal - rewardDiscount + DELIVERY_CHARGE
+    );
 
     const formatPrice = (amount) => {
         return `$${Number(amount).toFixed(2)}`;
@@ -162,6 +266,22 @@ const Checkout = ({
             return;
         }
 
+        if (rewardLoading) {
+            showToast(
+                "Please wait while reward points are loading.",
+                "error"
+            );
+            return;
+        }
+
+        if (rewardError && redeemRewardPoints) {
+            showToast(
+                "Unable to verify your reward points. Please try again.",
+                "error"
+            );
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -170,7 +290,6 @@ const Checkout = ({
                 phone: `${countryCode}${phone}`
             };
 
-            // Send all products to backend
             const orderItems = items.map((item) => ({
                 productId: item.product?._id,
                 size: item.size || null,
@@ -186,7 +305,9 @@ const Checkout = ({
                 body: JSON.stringify({
                     items: orderItems,
                     delivery: orderDelivery,
-                    paymentMethod
+                    paymentMethod,
+                    redeemRewardPoints:
+                        redeemRewardPoints && canRedeemRewards
                 })
             });
 
@@ -237,6 +358,7 @@ const Checkout = ({
                 </p>
 
                 <button
+                    type="button"
                     onClick={onBack}
                     className="mt-6 rounded-md bg-black px-6 py-3 text-white"
                 >
@@ -270,6 +392,7 @@ const Checkout = ({
                 className="mt-10 grid gap-10 lg:grid-cols-3"
             >
 
+                {/* Left Side */}
                 <div className="space-y-6 lg:col-span-2">
 
                     {/* Delivery Information */}
@@ -503,7 +626,7 @@ const Checkout = ({
                     </div>
                 </div>
 
-                {/* Order Summary */}
+                {/* Right Side - Order Summary */}
                 <div>
                     <div className="sticky top-6 rounded-lg border border-gray-200 p-5">
 
@@ -511,6 +634,7 @@ const Checkout = ({
                             Order Summary ({items.length})
                         </h2>
 
+                        {/* Product List */}
                         <div className="mt-6 max-h-96 space-y-5 overflow-y-auto">
 
                             {items.map((item, index) => {
@@ -555,8 +679,63 @@ const Checkout = ({
 
                         </div>
 
-                        <div className="my-6 border-t border-gray-200" />
+                        {/* Reward Points Section */}
+                        <div className="my-6 rounded-lg border border-gray-200 bg-gray-50 p-4">
 
+                            <h3 className="font-semibold">
+                                FormalFit Rewards
+                            </h3>
+
+                            {rewardLoading ? (
+                                <p className="mt-3 text-sm text-gray-500">
+                                    Loading reward points...
+                                </p>
+                            ) : rewardError ? (
+                                <p className="mt-3 text-sm text-gray-500">
+                                    Reward points could not be loaded.
+                                </p>
+                            ) : (
+                                <>
+                                    <p className="mt-3 text-2xl font-bold text-green-700">
+                                        {currentPoints} Points
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Your current reward points
+                                    </p>
+
+                                    {canRedeemRewards ? (
+                                        <>
+                                            <p className="mt-3 text-sm font-medium text-green-700">
+                                                Congratulations! You can claim your 10% discount.
+                                            </p>
+
+                                            <label className="mt-4 flex cursor-pointer items-center gap-3">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={redeemRewardPoints}
+                                                    onChange={(e) =>
+                                                        setRedeemRewardPoints(e.target.checked)
+                                                    }
+                                                    className="h-4 w-4 accent-green-700"
+                                                />
+
+                                                <span className="text-sm font-medium">
+                                                    Redeem 1000 Points
+                                                </span>
+                                            </label>
+                                        </>
+                                    ) : (
+                                        <p className="mt-3 text-sm text-gray-600">
+                                            You need {pointsNeeded} more points to claim your 10% discount.
+                                        </p>
+                                    )}
+                                </>
+                            )}
+
+                        </div>
+
+                        {/* Subtotal */}
                         <div className="flex justify-between text-sm">
                             <span className="text-gray-500">
                                 Subtotal
@@ -567,6 +746,20 @@ const Checkout = ({
                             </span>
                         </div>
 
+                        {/* Reward Discount */}
+                        {redeemRewardPoints && rewardDiscount > 0 && (
+                            <div className="mt-4 flex justify-between text-sm text-green-700">
+                                <span>
+                                    Reward Discount (10%)
+                                </span>
+
+                                <span className="font-semibold">
+                                    -{formatPrice(rewardDiscount)}
+                                </span>
+                            </div>
+                        )}
+
+                        {/* Delivery Charge */}
                         <div className="mt-4 flex justify-between text-sm">
                             <span className="text-gray-500">
                                 Delivery Charge
@@ -579,6 +772,7 @@ const Checkout = ({
 
                         <div className="my-5 border-t border-gray-200" />
 
+                        {/* Grand Total */}
                         <div className="flex justify-between text-lg font-semibold">
                             <span>Grand Total</span>
 
@@ -587,9 +781,10 @@ const Checkout = ({
                             </span>
                         </div>
 
+                        {/* Place Order Button */}
                         <button
                             type="submit"
-                            disabled={loading}
+                            disabled={loading || rewardLoading}
                             className="mt-7 w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
                         >
                             {loading

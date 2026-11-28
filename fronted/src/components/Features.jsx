@@ -89,7 +89,7 @@ const Features = ({ isLoggedIn, onLoginClick, showToast }) => {
 
       <div className="text-center mt-16">
         <p className="text-2xl font-medium text-gray-800">
-          Subscribe now & get 20% off
+          Subscribe now & earn reward points to get 10% off
         </p>
 
         <p className="text-gray-400 mt-3 text-xs sm:text-sm">

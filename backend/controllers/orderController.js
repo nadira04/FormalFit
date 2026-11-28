@@ -3,6 +3,8 @@ const axios = require("axios");
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
 const Order = require("../models/Order");
+const User = require("../models/user");
+const Subscriber = require("../models/Subscriber");
 
 const FRONTEND_URL = (
     process.env.FRONTEND_URL || "https://formal-fit.vercel.app"
@@ -20,19 +22,15 @@ const getSSLCommerzConfig = () => {
     return {
         storeId: process.env.SSLCOMMERZ_STORE_ID,
         storePassword: process.env.SSLCOMMERZ_STORE_PASSWORD,
-
         gatewayUrl: isLive
             ? "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
             : "https://sandbox.sslcommerz.com/gwprocess/v4/api.php",
-
         validationUrl: isLive
             ? "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php"
             : "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php"
     };
 };
 
-
-// Reserve stock for one product.
 const reserveStock = async (item) => {
     const quantity = item.quantity;
 
@@ -75,8 +73,6 @@ const reserveStock = async (item) => {
     );
 };
 
-
-// Restore stock for products reserved before an order was completed.
 const rollbackReservedItems = async (items) => {
     for (const item of [...items].reverse()) {
         if (item.size) {
@@ -108,11 +104,8 @@ const rollbackReservedItems = async (items) => {
     }
 };
 
-
-// Restore stock for an existing order.
-// This prevents the same order from restoring stock more than once.
 const restoreOrderStock = async (order) => {
-    if (!order.stockReserved || order.stockRestored) {
+    if (!order || !order.stockReserved || order.stockRestored) {
         return;
     }
 
@@ -185,8 +178,6 @@ const restoreOrderStock = async (order) => {
     }
 };
 
-
-// Validate SSLCommerz transaction.
 const validateSSLCommerzTransaction = async (valId) => {
     const config = getSSLCommerzConfig();
 
@@ -207,8 +198,6 @@ const validateSSLCommerzTransaction = async (valId) => {
     return response.data;
 };
 
-
-// Verify payment amount, currency and transaction ID.
 const verifyOrderPayment = (validation, order, valId) => {
     if (
         !validation ||
@@ -220,10 +209,7 @@ const verifyOrderPayment = (validation, order, valId) => {
         };
     }
 
-    if (
-        validation.val_id &&
-        validation.val_id !== valId
-    ) {
+    if (validation.val_id && validation.val_id !== valId) {
         return {
             valid: false,
             reason: "VALIDATION_ID_MISMATCH"
@@ -273,8 +259,127 @@ const verifyOrderPayment = (validation, order, valId) => {
     };
 };
 
+const isNewsletterSubscriber = async (email) => {
+    if (!email) return false;
 
-// Mark order as paid.
+    const normalizedEmail = String(email).trim().toLowerCase();
+
+    const subscriber = await Subscriber.findOne({
+        email: normalizedEmail
+    });
+
+    return Boolean(subscriber);
+};
+
+const restoreRewardPoints = async (order) => {
+    if (!order || order.rewardPointsRestored) return;
+
+    const claimedOrder = await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            rewardPointsRedeemed: { $gt: 0 },
+            rewardPointsRestored: false
+        },
+        {
+            $set: {
+                rewardPointsRestored: true
+            }
+        },
+        { new: true }
+    );
+
+    if (!claimedOrder) return;
+
+    try {
+        await User.updateOne(
+            { _id: claimedOrder.user },
+            {
+                $inc: {
+                    rewardPoints: claimedOrder.rewardPointsRedeemed
+                }
+            }
+        );
+
+        order.rewardPointsRestored = true;
+
+    } catch (error) {
+        await Order.updateOne(
+            { _id: claimedOrder._id },
+            {
+                $set: {
+                    rewardPointsRestored: false
+                }
+            }
+        );
+
+        throw error;
+    }
+};
+
+const awardRewardPoints = async (order) => {
+    if (!order || order.rewardPointsAwarded) return false;
+
+    const eligible =
+        (
+            order.paymentMethod === "SSLCommerz" &&
+            order.paymentStatus === "Paid"
+        ) ||
+        (
+            order.paymentMethod === "COD" &&
+            order.orderStatus === "Delivered"
+        );
+
+    if (!eligible) return false;
+
+    const user = await User.findById(order.user).select("email");
+
+    if (!user || !(await isNewsletterSubscriber(user.email))) {
+        return false;
+    }
+
+    const claimedOrder = await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            rewardPointsAwarded: false
+        },
+        {
+            $set: {
+                rewardPointsAwarded: true,
+                rewardPointsEarned: 10
+            }
+        },
+        { new: true }
+    );
+
+    if (!claimedOrder) return false;
+
+    try {
+        await User.updateOne(
+            { _id: claimedOrder.user },
+            {
+                $inc: {
+                    rewardPoints: 10
+                }
+            }
+        );
+
+        return true;
+
+    } catch (error) {
+        await Order.updateOne(
+            { _id: claimedOrder._id },
+            {
+                $set: {
+                    rewardPointsAwarded: false,
+                    rewardPointsEarned: 0
+                }
+            }
+        );
+
+        throw error;
+    }
+};
+
 const markOrderAsPaid = async (order, validation, valId) => {
     if (
         order.paymentStatus !== "Pending" ||
@@ -300,18 +405,18 @@ const markOrderAsPaid = async (order, validation, valId) => {
         { new: true }
     );
 
-    return Boolean(updatedOrder);
+    if (!updatedOrder) return false;
+
+    await awardRewardPoints(updatedOrder);
+
+    return true;
 };
-
-
-// ======================================================
-// CREATE ORDER - SINGLE PRODUCT AND MULTIPLE CART ITEMS
-// ======================================================
 
 exports.createOrder = async (req, res) => {
     let order;
     let reservedItems = [];
     let stockMarkedReserved = false;
+    let rewardPointsDeducted = false;
 
     try {
         const {
@@ -320,12 +425,11 @@ exports.createOrder = async (req, res) => {
             size,
             quantity,
             delivery,
-            paymentMethod
+            paymentMethod,
+            redeemRewardPoints
         } = req.body;
 
-        // Support old single-product checkout.
-        // Also support new cart checkout.
-        let requestedItems = Array.isArray(items)
+        const requestedItems = Array.isArray(items)
             ? items
             : [{ productId, size, quantity }];
 
@@ -347,7 +451,6 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        // Validate delivery information.
         const requiredFields = [
             "fullName",
             "email",
@@ -368,7 +471,16 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        // Validate and normalize requested items.
+        if (paymentMethod === "SSLCommerz") {
+            const config = getSSLCommerzConfig();
+
+            if (!config.storeId || !config.storePassword) {
+                return res.status(500).json({
+                    message: "SSLCommerz credentials are not configured."
+                });
+            }
+        }
+
         const normalizedItems = [];
 
         for (const item of requestedItems) {
@@ -393,7 +505,6 @@ exports.createOrder = async (req, res) => {
                 ? String(item.size).trim()
                 : null;
 
-            // Combine duplicate products with the same size.
             const existingItem = normalizedItems.find(
                 (existing) =>
                     existing.productId === String(item.productId) &&
@@ -417,7 +528,6 @@ exports.createOrder = async (req, res) => {
             }
         }
 
-        // Get all products from database.
         const productIds = normalizedItems.map(
             (item) => item.productId
         );
@@ -441,7 +551,6 @@ exports.createOrder = async (req, res) => {
         const orderItems = [];
         let subtotal = 0;
 
-        // Validate each product and calculate subtotal.
         for (const item of normalizedItems) {
             const product = productMap.get(item.productId);
 
@@ -451,7 +560,6 @@ exports.createOrder = async (req, res) => {
                 });
             }
 
-            // All new FormalFit orders use USD.
             const currency = String(
                 product.currency || "USD"
             ).toUpperCase();
@@ -471,7 +579,6 @@ exports.createOrder = async (req, res) => {
                 });
             }
 
-            // Validate size and stock.
             if (product.hasSizes) {
                 if (!item.size) {
                     return res.status(400).json({
@@ -512,7 +619,6 @@ exports.createOrder = async (req, res) => {
 
             subtotal += itemTotal;
 
-            // Save trusted database product information.
             orderItems.push({
                 product: product._id,
                 name: product.name,
@@ -526,41 +632,89 @@ exports.createOrder = async (req, res) => {
 
         subtotal = Number(subtotal.toFixed(2));
 
-        // One delivery charge for the entire order.
         const deliveryCharge = DELIVERY_CHARGE;
+        const shouldRedeem = redeemRewardPoints === true;
+
+        let discountAmount = 0;
+        let rewardPointsRedeemed = 0;
+
+        if (shouldRedeem) {
+            const user = await User.findById(req.user._id)
+                .select("email");
+
+            if (!user) {
+                return res.status(404).json({
+                    message: "User not found."
+                });
+            }
+
+            const subscriber = await isNewsletterSubscriber(user.email);
+
+            if (!subscriber) {
+                return res.status(403).json({
+                    message: "Reward points are available only for newsletter subscribers."
+                });
+            }
+
+            const updatedUser = await User.findOneAndUpdate(
+                {
+                    _id: req.user._id,
+                    rewardPoints: { $gte: 1000 }
+                },
+                {
+                    $inc: {
+                        rewardPoints: -1000
+                    }
+                },
+                { new: true }
+            );
+
+            if (!updatedUser) {
+                return res.status(400).json({
+                    message: "You need at least 1000 reward points to redeem this discount."
+                });
+            }
+
+            rewardPointsDeducted = true;
+            rewardPointsRedeemed = 1000;
+
+            discountAmount = Number(
+                (subtotal * 0.10).toFixed(2)
+            );
+        }
 
         const totalAmount = Number(
-            (subtotal + deliveryCharge).toFixed(2)
+            (subtotal - discountAmount + deliveryCharge).toFixed(2)
         );
 
         if (
             !Number.isFinite(totalAmount) ||
             totalAmount <= 0
         ) {
+            if (rewardPointsDeducted) {
+                await User.updateOne(
+                    { _id: req.user._id },
+                    {
+                        $inc: {
+                            rewardPoints: 1000
+                        }
+                    }
+                );
+
+                rewardPointsDeducted = false;
+            }
+
             return res.status(400).json({
                 message: "Invalid order amount."
             });
-        }
-
-        // Check SSLCommerz credentials.
-        if (paymentMethod === "SSLCommerz") {
-            const config = getSSLCommerzConfig();
-
-            if (!config.storeId || !config.storePassword) {
-                return res.status(500).json({
-                    message: "SSLCommerz credentials are not configured."
-                });
-            }
         }
 
         const tranId = `FF${Date.now()}${Math.floor(
             Math.random() * 10000
         )}`;
 
-        // Create order document.
         order = await Order.create({
             user: req.user._id,
-
             items: orderItems,
 
             delivery: {
@@ -574,6 +728,13 @@ exports.createOrder = async (req, res) => {
             },
 
             subtotal,
+            discountAmount,
+            rewardDiscountApplied: rewardPointsRedeemed === 1000,
+            rewardPointsRedeemed,
+            rewardPointsEarned: 0,
+            rewardPointsAwarded: false,
+            rewardPointsRestored: false,
+
             deliveryCharge,
             totalAmount,
             currency: "USD",
@@ -581,7 +742,6 @@ exports.createOrder = async (req, res) => {
             tranId
         });
 
-        // Reserve stock for every item.
         for (const item of order.items) {
             const reservedProduct = await reserveStock({
                 product: item.product,
@@ -593,8 +753,9 @@ exports.createOrder = async (req, res) => {
                 await rollbackReservedItems(reservedItems);
                 reservedItems = [];
 
-                await Order.findByIdAndDelete(order._id);
+                await restoreRewardPoints(order);
 
+                await Order.findByIdAndDelete(order._id);
                 order = null;
 
                 return res.status(400).json({
@@ -609,16 +770,12 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        // Save stock reservation status.
         order.stockReserved = true;
         await order.save();
 
         stockMarkedReserved = true;
-
-        // Stock is now tracked by the order document.
         reservedItems = [];
 
-        // Cash on Delivery.
         if (paymentMethod === "COD") {
             return res.status(201).json({
                 message: "Order placed successfully.",
@@ -626,22 +783,12 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-        // ==================================================
-        // SSLCOMMERZ PAYMENT SESSION
-        // ==================================================
-
         const config = getSSLCommerzConfig();
-
         const paymentData = new URLSearchParams();
 
         paymentData.append("store_id", config.storeId);
         paymentData.append("store_passwd", config.storePassword);
-
-        paymentData.append(
-            "total_amount",
-            totalAmount.toFixed(2)
-        );
-
+        paymentData.append("total_amount", totalAmount.toFixed(2));
         paymentData.append("currency", "USD");
         paymentData.append("tran_id", tranId);
 
@@ -669,12 +816,10 @@ exports.createOrder = async (req, res) => {
         paymentData.append("cus_email", delivery.email);
         paymentData.append("cus_add1", delivery.address);
         paymentData.append("cus_city", delivery.city);
-
         paymentData.append(
             "cus_postcode",
             delivery.postalCode || "0000"
         );
-
         paymentData.append("cus_country", delivery.country);
         paymentData.append("cus_phone", delivery.phone);
 
@@ -682,12 +827,10 @@ exports.createOrder = async (req, res) => {
         paymentData.append("ship_name", delivery.fullName);
         paymentData.append("ship_add1", delivery.address);
         paymentData.append("ship_city", delivery.city);
-
         paymentData.append(
             "ship_postcode",
             delivery.postalCode || "0000"
         );
-
         paymentData.append("ship_country", delivery.country);
 
         paymentData.append(
@@ -711,18 +854,13 @@ exports.createOrder = async (req, res) => {
 
         let gatewayData = gatewayResponse.data;
 
-        console.log("SSL HTTP STATUS:", gatewayResponse.status);
-        console.log("SSL RAW RESPONSE:", gatewayData);
-
         if (typeof gatewayData === "string") {
             try {
                 gatewayData = JSON.parse(gatewayData);
             } catch (error) {
-                console.log("SSL response is not valid JSON.");
+                gatewayData = null;
             }
         }
-
-        console.log("SSL PARSED RESPONSE:", gatewayData);
 
         if (
             !gatewayData ||
@@ -730,6 +868,7 @@ exports.createOrder = async (req, res) => {
             !gatewayData.GatewayPageURL
         ) {
             await restoreOrderStock(order);
+            await restoreRewardPoints(order);
 
             order.paymentStatus = "Failed";
             order.gatewayStatus =
@@ -755,8 +894,6 @@ exports.createOrder = async (req, res) => {
             error.response?.data || error.message
         );
 
-        // Restore stock if the order document was saved
-        // with stockReserved = true.
         if (order && stockMarkedReserved) {
             try {
                 await restoreOrderStock(order);
@@ -772,12 +909,24 @@ exports.createOrder = async (req, res) => {
                     restoreError.message
                 );
             }
+
+            try {
+                await restoreRewardPoints(order);
+                rewardPointsDeducted = false;
+
+            } catch (rewardError) {
+                console.error(
+                    "Reward points restore error:",
+                    rewardError.message
+                );
+            }
+
         } else {
-            // Restore any partially reserved products.
             if (reservedItems.length > 0) {
                 try {
                     await rollbackReservedItems(reservedItems);
                     reservedItems = [];
+
                 } catch (restoreError) {
                     console.error(
                         "Stock rollback error:",
@@ -789,10 +938,32 @@ exports.createOrder = async (req, res) => {
             if (order) {
                 try {
                     await Order.findByIdAndDelete(order._id);
+
                 } catch (deleteError) {
                     console.error(
                         "Order cleanup error:",
                         deleteError.message
+                    );
+                }
+            }
+
+            if (rewardPointsDeducted) {
+                try {
+                    await User.updateOne(
+                        { _id: req.user._id },
+                        {
+                            $inc: {
+                                rewardPoints: 1000
+                            }
+                        }
+                    );
+
+                    rewardPointsDeducted = false;
+
+                } catch (rewardError) {
+                    console.error(
+                        "Reward points refund error:",
+                        rewardError.message
                     );
                 }
             }
@@ -803,11 +974,6 @@ exports.createOrder = async (req, res) => {
         });
     }
 };
-
-
-// ======================================================
-// SSLCOMMERZ SUCCESS
-// ======================================================
 
 exports.sslSuccess = async (req, res) => {
     try {
@@ -858,6 +1024,7 @@ exports.sslSuccess = async (req, res) => {
             if (!verification.risky) {
                 order.paymentStatus = "Failed";
                 await restoreOrderStock(order);
+                await restoreRewardPoints(order);
             }
 
             order.valId = val_id;
@@ -897,11 +1064,6 @@ exports.sslSuccess = async (req, res) => {
     }
 };
 
-
-// ======================================================
-// SSLCOMMERZ FAIL
-// ======================================================
-
 exports.sslFail = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -910,14 +1072,13 @@ exports.sslFail = async (req, res) => {
             tranId: tran_id
         });
 
-        if (
-            order &&
-            order.paymentStatus === "Pending"
-        ) {
+        if (order && order.paymentStatus === "Pending") {
             order.paymentStatus = "Failed";
             order.gatewayStatus = "FAILED";
 
             await restoreOrderStock(order);
+            await restoreRewardPoints(order);
+
             await order.save();
         }
 
@@ -934,11 +1095,6 @@ exports.sslFail = async (req, res) => {
     }
 };
 
-
-// ======================================================
-// SSLCOMMERZ CANCEL
-// ======================================================
-
 exports.sslCancel = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -947,14 +1103,13 @@ exports.sslCancel = async (req, res) => {
             tranId: tran_id
         });
 
-        if (
-            order &&
-            order.paymentStatus === "Pending"
-        ) {
+        if (order && order.paymentStatus === "Pending") {
             order.paymentStatus = "Failed";
             order.gatewayStatus = "CANCELLED";
 
             await restoreOrderStock(order);
+            await restoreRewardPoints(order);
+
             await order.save();
         }
 
@@ -970,11 +1125,6 @@ exports.sslCancel = async (req, res) => {
         );
     }
 };
-
-
-// ======================================================
-// SSLCOMMERZ IPN
-// ======================================================
 
 exports.sslIPN = async (req, res) => {
     try {
@@ -1013,6 +1163,7 @@ exports.sslIPN = async (req, res) => {
             if (!verification.risky) {
                 order.paymentStatus = "Failed";
                 await restoreOrderStock(order);
+                await restoreRewardPoints(order);
             }
 
             order.valId = val_id;
@@ -1039,10 +1190,39 @@ exports.sslIPN = async (req, res) => {
     }
 };
 
+exports.getRewardStatus = async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id)
+            .select("email rewardPoints");
 
-// ======================================================
-// GET MY ORDERS
-// ======================================================
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found."
+            });
+        }
+
+        const isSubscriber = await isNewsletterSubscriber(user.email);
+        const rewardPoints = isSubscriber
+            ? user.rewardPoints || 0
+            : 0;
+
+        return res.json({
+            isSubscriber,
+            rewardPoints,
+            canRedeem: isSubscriber && rewardPoints >= 1000,
+            pointsRequired: 1000,
+            discountPercentage: 10,
+            pointsPerPurchase: 10
+        });
+
+    } catch (error) {
+        console.error("Reward Status Error:", error);
+
+        return res.status(500).json({
+            message: "Failed to load reward status."
+        });
+    }
+};
 
 exports.getMyOrders = async (req, res) => {
     try {
@@ -1066,11 +1246,6 @@ exports.getMyOrders = async (req, res) => {
     }
 };
 
-
-// ======================================================
-// GET ALL ORDERS
-// ======================================================
-
 exports.getAllOrders = async (req, res) => {
     try {
         const orders = await Order.find()
@@ -1091,11 +1266,6 @@ exports.getAllOrders = async (req, res) => {
         });
     }
 };
-
-
-// ======================================================
-// UPDATE ORDER STATUS
-// ======================================================
 
 exports.updateOrderStatus = async (req, res) => {
     try {
@@ -1143,10 +1313,15 @@ exports.updateOrderStatus = async (req, res) => {
             }
 
             await restoreOrderStock(order);
+            await restoreRewardPoints(order);
         }
 
         order.orderStatus = status;
         await order.save();
+
+        if (status === "Delivered") {
+            await awardRewardPoints(order);
+        }
 
         return res.json({
             message: "Order status updated successfully.",
@@ -1164,11 +1339,6 @@ exports.updateOrderStatus = async (req, res) => {
         });
     }
 };
-
-
-// ======================================================
-// UPDATE PAYMENT STATUS
-// ======================================================
 
 exports.updatePaymentStatus = async (req, res) => {
     try {

@@ -12,7 +12,8 @@ const {
     sslSuccess,
     sslFail,
     sslCancel,
-    sslIPN
+    sslIPN,
+    getRewardStatus
 } = require("../controllers/orderController");
 
 const router = express.Router();
@@ -22,14 +23,15 @@ router.post("/sslcommerz/success", sslSuccess);
 router.post("/sslcommerz/fail", sslFail);
 router.post("/sslcommerz/cancel", sslCancel);
 router.post("/sslcommerz/ipn", sslIPN);
+router.get("/rewards/status", authMiddleware, getRewardStatus);
 
 // Customer routes
 router.post("/", authMiddleware, createOrder);
 router.get("/my", authMiddleware, getMyOrders);
-
+router.get("/rewards/status", authMiddleware, getRewardStatus);
 // Admin routes
 router.get(
-    "/",
+    "/rewards/status",
     authMiddleware,
     permissionMiddleware("order.view"),
     getAllOrders

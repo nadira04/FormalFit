@@ -71,6 +71,34 @@ const orderSchema = new mongoose.Schema({
         min: 0
     },
 
+    discountAmount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    rewardDiscountApplied: {
+        type: Boolean,
+        default: false
+    },
+
+    rewardPointsRedeemed: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    rewardPointsEarned: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    rewardPointsAwarded: {
+        type: Boolean,
+        default: false
+    },
+
     deliveryCharge: {
         type: Number,
         required: true,
