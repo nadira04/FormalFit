@@ -1,23 +1,49 @@
 
 import React, { useState } from "react";
 
-const API_URL = import.meta.env.VITE_API_URL || "https://formalfit.onrender.com";
+const API_URL = (
+    import.meta.env.VITE_API_URL || "https://formalfit.onrender.com"
+).replace(/\/$/, "");
 
-const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
+const countries = [
+    { name: "Bangladesh", code: "+880", flag: "🇧🇩", min: 10, max: 10, pattern: /^[1-9]\d{9}$/ },
+    { name: "USA / Canada", code: "+1", flag: "🇺🇸", min: 10, max: 10, pattern: /^[2-9]\d{9}$/ },
+    { name: "United Kingdom", code: "+44", flag: "🇬🇧", min: 10, max: 10, pattern: /^\d{10}$/ },
+    { name: "France", code: "+33", flag: "🇫🇷", min: 9, max: 9, pattern: /^[1-9]\d{8}$/ },
+    { name: "Germany", code: "+49", flag: "🇩🇪", min: 7, max: 12, pattern: /^\d{7,12}$/ },
+    { name: "Italy", code: "+39", flag: "🇮🇹", min: 9, max: 11, pattern: /^\d{9,11}$/ },
+    { name: "Spain", code: "+34", flag: "🇪🇸", min: 9, max: 9, pattern: /^[6-9]\d{8}$/ },
+    { name: "Netherlands", code: "+31", flag: "🇳🇱", min: 9, max: 9, pattern: /^[1-9]\d{8}$/ }
+];
+
+const Checkout = ({
+    orderDetails,
+    user,
+    onBack,
+    showToast,
+    onOrderPlaced
+}) => {
     const { product, size, quantity } = orderDetails;
 
     const [loading, setLoading] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState("COD");
 
+    const [countryCode, setCountryCode] = useState("+880");
+    const [phone, setPhone] = useState("");
+    const [phoneError, setPhoneError] = useState("");
+
     const [delivery, setDelivery] = useState({
         fullName: user?.name || "",
         email: user?.email || "",
-        phone: "",
         address: "",
         city: "",
         postalCode: "",
         country: "Bangladesh"
     });
+
+    const selectedCountry = countries.find(
+        (item) => item.code === countryCode
+    );
 
     const currencySymbol =
         product.currency === "BDT" ? "৳" :
@@ -25,6 +51,9 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                 product.currency === "GBP" ? "£" : "$";
 
     const totalAmount = Number(product.price) * Number(quantity);
+
+    const inputClass =
+        "mt-2 w-full rounded-md border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-black";
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -35,19 +64,91 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
         }));
     };
 
+    const handleCountryCodeChange = (e) => {
+        const code = e.target.value;
+
+        setCountryCode(code);
+        setPhone("");
+        setPhoneError("");
+
+        const country = countries.find(
+            (item) => item.code === code
+        );
+
+        if (country) {
+            setDelivery((prev) => ({
+                ...prev,
+                country: country.name
+            }));
+        }
+    };
+
+    const handlePhoneChange = (e) => {
+        const value = e.target.value.replace(/\D/g, "");
+
+        if (value.length <= selectedCountry.max) {
+            setPhone(value);
+            setPhoneError("");
+        }
+    };
+
+    const validatePhone = () => {
+        if (!phone) {
+            setPhoneError("Phone number is required.");
+            return false;
+        }
+
+        if (phone.length < selectedCountry.min) {
+            setPhoneError(
+                `Please enter at least ${selectedCountry.min} digits.`
+            );
+            return false;
+        }
+
+        if (phone.length > selectedCountry.max) {
+            setPhoneError(
+                `Maximum ${selectedCountry.max} digits allowed.`
+            );
+            return false;
+        }
+
+        if (!selectedCountry.pattern.test(phone)) {
+            setPhoneError("Please enter a valid phone number.");
+            return false;
+        }
+
+        return true;
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (!validatePhone()) {
+            showToast(
+                "Please enter a valid phone number.",
+                "error"
+            );
+            return;
+        }
 
         const token = localStorage.getItem("token");
 
         if (!token) {
-            showToast("Please login before placing an order.", "error");
+            showToast(
+                "Please login before placing an order.",
+                "error"
+            );
             return;
         }
 
         setLoading(true);
 
         try {
+            const orderDelivery = {
+                ...delivery,
+                phone: `${countryCode}${phone}`
+            };
+
             const response = await fetch(`${API_URL}/api/orders`, {
                 method: "POST",
                 headers: {
@@ -58,7 +159,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                     productId: product._id,
                     size: size || null,
                     quantity: Number(quantity),
-                    delivery,
+                    delivery: orderDelivery,
                     paymentMethod
                 })
             });
@@ -66,31 +167,37 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
             const data = await response.json();
 
             if (!response.ok) {
-                throw new Error(data.message || "Failed to place order.");
+                throw new Error(
+                    data.message || "Failed to place order."
+                );
             }
 
             if (paymentMethod === "SSLCommerz") {
                 if (!data.paymentUrl) {
-                    throw new Error("Payment gateway URL was not received.");
+                    throw new Error(
+                        "Payment gateway URL was not received."
+                    );
                 }
 
                 window.location.href = data.paymentUrl;
                 return;
             }
 
-            showToast("Your order has been placed successfully!");
+            showToast(
+                "Your order has been placed successfully!"
+            );
 
             onOrderPlaced(data.order);
 
         } catch (error) {
-            showToast(error.message || "Something went wrong.", "error");
+            showToast(
+                error.message || "Something went wrong.",
+                "error"
+            );
         } finally {
             setLoading(false);
         }
     };
-
-    const inputClass =
-        "mt-2 w-full rounded-md border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-black";
 
     return (
         <section className="mx-auto min-h-screen max-w-6xl px-4 py-10 sm:px-8">
@@ -111,9 +218,11 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                 Complete your delivery information to place your order.
             </p>
 
-            <form onSubmit={handleSubmit} className="mt-10 grid gap-10 lg:grid-cols-3">
+            <form
+                onSubmit={handleSubmit}
+                className="mt-10 grid gap-10 lg:grid-cols-3"
+            >
 
-                {/* Delivery Information */}
                 <div className="space-y-6 lg:col-span-2">
 
                     <div className="rounded-lg border border-gray-200 p-5 sm:p-7">
@@ -128,6 +237,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 <label className="text-sm font-medium">
                                     Full Name *
                                 </label>
+
                                 <input
                                     type="text"
                                     name="fullName"
@@ -144,6 +254,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 <label className="text-sm font-medium">
                                     Email Address *
                                 </label>
+
                                 <input
                                     type="email"
                                     name="email"
@@ -156,26 +267,65 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 />
                             </div>
 
+                            {/* Phone Number */}
                             <div>
                                 <label className="text-sm font-medium">
                                     Phone Number *
                                 </label>
-                                <input
-                                    type="tel"
-                                    name="phone"
-                                    value={delivery.phone}
-                                    onChange={handleChange}
-                                    className={inputClass}
-                                    placeholder="01XXXXXXXXX"
-                                    required
-                                    maxLength={20}
-                                />
+
+                                <div className="mt-2 grid grid-cols-3 gap-2">
+
+                                    <select
+                                        value={countryCode}
+                                        onChange={handleCountryCodeChange}
+                                        className="col-span-1 w-full rounded-md border border-gray-300 bg-white px-2 py-3 text-sm outline-none focus:border-black"
+                                    >
+                                        {countries.map((country) => (
+                                            <option
+                                                key={country.code}
+                                                value={country.code}
+                                            >
+                                                {country.flag} {country.code}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    <input
+                                        type="tel"
+                                        value={phone}
+                                        onChange={handlePhoneChange}
+                                        className={`col-span-2 w-full rounded-md border px-3 py-3 text-sm outline-none ${phoneError
+                                                ? "border-red-500"
+                                                : "border-gray-300 focus:border-black"
+                                            }`}
+                                        placeholder="Phone number"
+                                        required
+                                        inputMode="numeric"
+                                        maxLength={selectedCountry.max}
+                                        autoComplete="tel-national"
+                                    />
+
+                                </div>
+
+                                {phoneError ? (
+                                    <p className="mt-2 text-xs text-red-600">
+                                        {phoneError}
+                                    </p>
+                                ) : (
+                                    <p className="mt-2 text-xs text-gray-500">
+                                        Enter {selectedCountry.min}
+                                        {selectedCountry.min !== selectedCountry.max
+                                            ? `-${selectedCountry.max}`
+                                            : ""} digits for {selectedCountry.name}.
+                                    </p>
+                                )}
                             </div>
 
                             <div>
                                 <label className="text-sm font-medium">
                                     City *
                                 </label>
+
                                 <input
                                     type="text"
                                     name="city"
@@ -192,6 +342,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 <label className="text-sm font-medium">
                                     Full Address *
                                 </label>
+
                                 <textarea
                                     name="address"
                                     value={delivery.address}
@@ -208,6 +359,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 <label className="text-sm font-medium">
                                     Postal Code
                                 </label>
+
                                 <input
                                     type="text"
                                     name="postalCode"
@@ -223,6 +375,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                 <label className="text-sm font-medium">
                                     Country *
                                 </label>
+
                                 <input
                                     type="text"
                                     name="country"
@@ -255,7 +408,9 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                     name="paymentMethod"
                                     value="COD"
                                     checked={paymentMethod === "COD"}
-                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                    onChange={(e) =>
+                                        setPaymentMethod(e.target.value)
+                                    }
                                     className="h-4 w-4 accent-black"
                                 />
 
@@ -263,6 +418,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                     <p className="font-medium">
                                         Cash on Delivery
                                     </p>
+
                                     <p className="mt-1 text-xs text-gray-500">
                                         Pay when your product arrives.
                                     </p>
@@ -278,7 +434,9 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                     name="paymentMethod"
                                     value="SSLCommerz"
                                     checked={paymentMethod === "SSLCommerz"}
-                                    onChange={(e) => setPaymentMethod(e.target.value)}
+                                    onChange={(e) =>
+                                        setPaymentMethod(e.target.value)
+                                    }
                                     className="h-4 w-4 accent-black"
                                 />
 
@@ -286,6 +444,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                                     <p className="font-medium">
                                         Online Payment
                                     </p>
+
                                     <p className="mt-1 text-xs text-gray-500">
                                         Pay securely through SSLCommerz.
                                     </p>
@@ -337,7 +496,10 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
                         <div className="my-6 border-t border-gray-200" />
 
                         <div className="flex justify-between text-sm">
-                            <span className="text-gray-500">Subtotal</span>
+                            <span className="text-gray-500">
+                                Subtotal
+                            </span>
+
                             <span>
                                 {currencySymbol}
                                 {totalAmount.toLocaleString()}
@@ -346,6 +508,7 @@ const Checkout = ({ orderDetails, user, onBack, showToast, onOrderPlaced }) => {
 
                         <div className="mt-4 flex justify-between text-lg font-semibold">
                             <span>Total</span>
+
                             <span>
                                 {currencySymbol}
                                 {totalAmount.toLocaleString()}
