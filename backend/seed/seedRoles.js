@@ -22,7 +22,7 @@ const Permissions = [
     { name: "product.manage", description: "Manage products" },
 
     { name: "order.view", description: "View orders" },
-    { name: "order.manage", description: "Manage orders" },
+    { name: "order.update", description: "Update orders" },
 
     { name: "profile.view", description: "View own profile" },
     { name: "profile.update", description: "Update own profile" },
@@ -61,6 +61,7 @@ async function seedRoles() {
                 "product.view",
                 "product.manage",
                 "order.view",
+                "order.update",
                 "profile.view"
             ],
 
