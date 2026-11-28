@@ -552,6 +552,7 @@ exports.createOrder = async (req, res) => {
         );
         paymentData.append("product_profile", "general");
 
+
         const gatewayResponse = await axios.post(
             config.gatewayUrl,
             paymentData.toString(),
@@ -563,12 +564,25 @@ exports.createOrder = async (req, res) => {
             }
         );
 
-        const gatewayData = gatewayResponse.data;
-        console.log("SSLCommerz Response:", {
-            status: gatewayData?.status,
-            failedreason: gatewayData?.failedreason,
-            message: gatewayData?.message
-        });
+        let gatewayData = gatewayResponse.data;
+
+        console.log("SSL HTTP STATUS:", gatewayResponse.status);
+        console.log("SSL CONTENT TYPE:", gatewayResponse.headers["content-type"]);
+        console.log("SSL RAW RESPONSE:", gatewayData);
+
+        if (typeof gatewayData === "string") {
+            try {
+                gatewayData = JSON.parse(gatewayData);
+            } catch (error) {
+                console.log("SSL RESPONSE IS NOT VALID JSON");
+            }
+        }
+
+        console.log("SSL PARSED RESPONSE:", gatewayData);
+
+        console.log("SSLCommerz FULL RESPONSE:", gatewayData);
+        console.log("SSLCommerz RESPONSE TYPE:", typeof gatewayData);
+        console.log("SSLCommerz RESPONSE KEYS:", Object.keys(gatewayData || {}));
         if (
             gatewayData.status !== "SUCCESS" ||
             !gatewayData.GatewayPageURL
@@ -594,6 +608,9 @@ exports.createOrder = async (req, res) => {
         });
 
     } catch (error) {
+        console.error("SSLCommerz ERROR:", error.message);
+        console.error("SSLCommerz ERROR RESPONSE:", error.response?.data);
+        console.error("SSLCommerz ERROR STATUS:", error.response?.status);
         console.error(
             "Create order error:",
             error.response?.data || error.message
