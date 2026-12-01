@@ -2,19 +2,152 @@
 const User = require("../models/user");
 const Role = require("../models/Role");
 const Permission = require("../models/Permission");
+const Order = require("../models/Order");
+
 
 const getDashboard = async (req, res) => {
     try {
-        const [totalUsers, totalRoles, totalPermissions] = await Promise.all([
-            User.countDocuments(),
-            Role.countDocuments(),
-            Permission.countDocuments()
-        ]);
+        const [totalUsers, totalRoles, totalPermissions, salesSummary, monthlyData, yearlyData] =
+            await Promise.all([
+                User.countDocuments(),
+                Role.countDocuments(),
+                Permission.countDocuments(),
 
-        res.json({ totalUsers, totalRoles, totalPermissions });
+                // All-time sales
+                Order.aggregate([
+                    { $match: { paymentStatus: "Paid" } },
+                    {
+                        $group: {
+                            _id: null,
+                            totalSales: { $sum: "$totalAmount" },
+                            totalOrders: { $sum: 1 }
+                        }
+                    }
+                ]),
+
+                // Monthly sales
+                Order.aggregate([
+                    { $match: { paymentStatus: "Paid" } },
+                    {
+                        $group: {
+                            _id: {
+                                $dateToString: {
+                                    format: "%Y-%m",
+                                    date: "$createdAt",
+                                    timezone: "Asia/Dhaka"
+                                }
+                            },
+                            sales: { $sum: "$totalAmount" },
+                            orders: { $sum: 1 }
+                        }
+                    },
+                    { $sort: { _id: 1 } }
+                ]),
+
+                // Yearly sales
+                Order.aggregate([
+                    { $match: { paymentStatus: "Paid" } },
+                    {
+                        $group: {
+                            _id: {
+                                $dateToString: {
+                                    format: "%Y",
+                                    date: "$createdAt",
+                                    timezone: "Asia/Dhaka"
+                                }
+                            },
+                            sales: { $sum: "$totalAmount" },
+                            orders: { $sum: 1 }
+                        }
+                    },
+                    { $sort: { _id: 1 } }
+                ])
+            ]);
+
+        // Get current date in Bangladesh timezone
+        const dateParts = new Intl.DateTimeFormat("en-US", {
+            timeZone: "Asia/Dhaka",
+            year: "numeric",
+            month: "2-digit"
+        }).formatToParts(new Date());
+
+        const currentYear = Number(
+            dateParts.find(part => part.type === "year").value
+        );
+
+        const currentMonth = Number(
+            dateParts.find(part => part.type === "month").value
+        );
+
+        const currentMonthKey =
+            `${currentYear}-${String(currentMonth).padStart(2, "0")}`;
+
+        // Create last 12 months chart data
+        const monthlyMap = new Map(
+            monthlyData.map(item => [item._id, item])
+        );
+
+        const last12Months = [];
+
+        for (let i = 11; i >= 0; i--) {
+            const date = new Date(
+                Date.UTC(currentYear, currentMonth - 1 - i, 1)
+            );
+
+            const key = date.toISOString().slice(0, 7);
+
+            last12Months.push({
+                month: date.toLocaleString("en-US", {
+                    month: "short",
+                    timeZone: "UTC"
+                }),
+                year: date.getUTCFullYear(),
+                sales: monthlyMap.get(key)?.sales || 0,
+                orders: monthlyMap.get(key)?.orders || 0
+            });
+        }
+
+        // Current month sales
+        const currentMonthData = monthlyMap.get(currentMonthKey);
+
+        // Current year sales
+        const currentYearData = yearlyData.find(
+            item => item._id === String(currentYear)
+        );
+
+        const salesAnalytics = {
+            currency: "USD",
+
+            totalSales: salesSummary[0]?.totalSales || 0,
+            totalOrders: salesSummary[0]?.totalOrders || 0,
+
+            monthlySales: currentMonthData?.sales || 0,
+            monthlyOrders: currentMonthData?.orders || 0,
+
+            yearlySales: currentYearData?.sales || 0,
+            yearlyOrders: currentYearData?.orders || 0,
+
+            monthlyChart: last12Months,
+
+            yearlyChart: yearlyData.map(item => ({
+                year: item._id,
+                sales: item.sales,
+                orders: item.orders
+            }))
+        };
+
+        res.json({
+            totalUsers,
+            totalRoles,
+            totalPermissions,
+            salesAnalytics
+        });
+
     } catch (error) {
         console.error("Dashboard error:", error);
-        res.status(500).json({ message: "Server error" });
+        res.status(500).json({
+            message: "Server error"
+        });
     }
 };
 

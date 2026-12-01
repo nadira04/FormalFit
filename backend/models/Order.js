@@ -98,7 +98,10 @@ const orderSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
-
+rewardPointsRestored: {
+    type: Boolean,
+    default: false
+},
     deliveryCharge: {
         type: Number,
         required: true,

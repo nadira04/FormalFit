@@ -846,7 +846,16 @@ const Dashboard = ({ user, onBack }) => {
 
     const deleteButtonClass =
         "rounded-md border border-red-600 bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40";
+    const sales = stats.salesAnalytics || {};
 
+    const formatSales = (amount) => {
+        return new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: sales.currency || "USD",
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }).format(Number(amount) || 0);
+    };
     const tabs = [
         ["overview", "Overview"],
         ["users", "Users"],
@@ -857,6 +866,21 @@ const Dashboard = ({ user, onBack }) => {
         ["products", "Products"],
         ["orders", "Orders"]
     ];
+
+
+
+    const monthlyChart = sales.monthlyChart || [];
+    const yearlyChart = sales.yearlyChart || [];
+
+    const maxMonthlySales = Math.max(
+        1,
+        ...monthlyChart.map(item => Number(item.sales) || 0)
+    );
+
+    const maxYearlySales = Math.max(
+        1,
+        ...yearlyChart.map(item => Number(item.sales) || 0)
+    );
 
     return (
         <div className="min-h-screen bg-white px-4 py-8 text-black sm:px-8">
@@ -946,6 +970,26 @@ const Dashboard = ({ user, onBack }) => {
                                     Dashboard Overview
                                 </h2>
 
+                                {/* Sales Overview */}
+                                <div className="mb-8">
+                                    <h3 className="mb-4 text-lg font-semibold">Sales Overview</h3>
+
+                                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                        {[
+                                            ["Total Sales", formatSales(sales.totalSales)],
+                                            ["Monthly Sales", formatSales(sales.monthlySales)],
+                                            ["Yearly Sales", formatSales(sales.yearlySales)],
+                                            ["Total Orders", sales.totalOrders ?? 0]
+                                        ].map(([label, value]) => (
+                                            <div key={label} className="rounded-lg border border-gray-200 bg-white p-6">
+                                                <p className="text-sm text-gray-500">{label}</p>
+                                                <p className="mt-3 text-2xl font-semibold">{value}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Existing Statistics */}
                                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                                     {[
                                         ["Total Users", stats.totalUsers],
@@ -954,22 +998,67 @@ const Dashboard = ({ user, onBack }) => {
                                         ["Total Messages", contactStats.totalMessages],
                                         ["Unread Messages", contactStats.unreadMessages],
                                         ["Total Subscribers", subscribers.length]
-
                                     ].map(([label, value]) => (
                                         <div
                                             key={label}
                                             className="rounded-lg border border-gray-200 bg-white p-6"
                                         >
-                                            <p className="text-sm text-gray-500">
-                                                {label}
-                                            </p>
-
-                                            <p className="mt-3 text-3xl font-semibold">
-                                                {value ?? 0}
-                                            </p>
+                                            <p className="text-sm text-gray-500">{label}</p>
+                                            <p className="mt-3 text-3xl font-semibold">{value ?? 0}</p>
                                         </div>
                                     ))}
                                 </div>
+
+                                {/* Monthly Sales Report */}
+                                <div className="mt-8 rounded-lg border border-gray-200 bg-white p-6">
+                                    <h3 className="mb-5 text-lg font-semibold">Monthly Sales Report</h3>
+
+                                    <div className="space-y-4">
+                                        {monthlyChart.map((item) => (
+                                            <div key={item.month}>
+                                                <div className="mb-1 flex justify-between text-sm">
+                                                    <span>{item.month}</span>
+                                                    <span className="font-medium">{formatSales(item.sales)}</span>
+                                                </div>
+                                                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                                                    <div
+                                                        className="h-full rounded-full"
+                                                        style={{
+                                                            width: `${(Number(item.sales) / maxMonthlySales) * 100}%`,
+                                                            backgroundColor: "#2f7d3c"
+                                                        }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Yearly Sales Report */}
+                                <div className="mt-8 rounded-lg border border-gray-200 bg-white p-6">
+                                    <h3 className="mb-5 text-lg font-semibold">Yearly Sales Report</h3>
+
+                                    <div className="space-y-4">
+                                        {yearlyChart.map((item) => (
+                                            <div key={item.year}>
+                                                <div className="mb-1 flex justify-between text-sm">
+                                                    <span>{item.year}</span>
+                                                    <span className="font-medium">{formatSales(item.sales)}</span>
+                                                </div>
+                                                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                                                    <div
+                                                        className="h-full rounded-full"
+                                                        style={{
+                                                            width: `${(Number(item.sales) / maxYearlySales) * 100}%`,
+                                                            backgroundColor: "#2f7d3c"
+                                                        }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
 
                                 <div className="mt-8 rounded-lg border border-gray-200 p-6">
                                     <h3 className="text-lg font-semibold">

@@ -18,20 +18,22 @@ const {
 
 const router = express.Router();
 
-// SSLCommerz callbacks - no user login required
+// SSLCommerz callbacks
 router.post("/sslcommerz/success", sslSuccess);
 router.post("/sslcommerz/fail", sslFail);
 router.post("/sslcommerz/cancel", sslCancel);
 router.post("/sslcommerz/ipn", sslIPN);
+
+// Reward status
 router.get("/rewards/status", authMiddleware, getRewardStatus);
 
 // Customer routes
 router.post("/", authMiddleware, createOrder);
 router.get("/my", authMiddleware, getMyOrders);
-router.get("/rewards/status", authMiddleware, getRewardStatus);
+
 // Admin routes
 router.get(
-    "/rewards/status",
+    "/",
     authMiddleware,
     permissionMiddleware("order.view"),
     getAllOrders

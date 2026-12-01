@@ -1,0 +1,5 @@
+[33mcommit fef524f0851a68ddd36b276839045910413d6da2[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: Nadira Nasir Neha <nadira.nasir04@gmail.com>
+Date:   Sun Nov 29 01:44:32 2026 +0600
+
+    Fix reward points status API route
