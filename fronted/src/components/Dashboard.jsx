@@ -68,6 +68,7 @@ const Dashboard = ({ user, onBack }) => {
     const [products, setProducts] = useState([]);
     const [myOrders, setMyOrders] = useState([]);
     const [expandedMonths, setExpandedMonths] = useState({});
+    const [expandedYears, setExpandedYears] = useState({});
     const [rewardStatus, setRewardStatus] = useState({
         isSubscriber: false,
         rewardPoints: 0,
@@ -1238,30 +1239,140 @@ const Dashboard = ({ user, onBack }) => {
                                 </div>
 
 
+
                                 {/* Yearly Sales Report */}
                                 <div className="mt-8 rounded-lg border border-gray-200 bg-white p-6">
-                                    <h3 className="mb-5 text-lg font-semibold">Yearly Sales Report</h3>
+                                    <h3 className="mb-5 text-lg font-semibold">
+                                        Yearly Sales Report
+                                    </h3>
 
-                                    <div className="space-y-4">
-                                        {yearlyChart.map((item) => (
-                                            <div key={item.year}>
-                                                <div className="mb-1 flex justify-between text-sm">
-                                                    <span>{item.year}</span>
-                                                    <span className="font-medium">{formatSales(item.sales)}</span>
-                                                </div>
-                                                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                                    {yearlyChart.length === 0 ? (
+                                        <p className="rounded-md bg-gray-50 p-4 text-center text-sm text-gray-500">
+                                            No yearly sales data available.
+                                        </p>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            {yearlyChart.map((item) => {
+                                                const isExpanded = Boolean(expandedYears[item.year]);
+
+                                                const months = item.months || [];
+
+                                                const maxMonthSales = Math.max(
+                                                    1,
+                                                    ...months.map((month) => Number(month.sales) || 0)
+                                                );
+
+                                                return (
                                                     <div
-                                                        className="h-full rounded-full"
-                                                        style={{
-                                                            width: `${(Number(item.sales) / maxYearlySales) * 100}%`,
-                                                            backgroundColor: "#2f7d3c"
-                                                        }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
+                                                        key={item.year}
+                                                        className="overflow-hidden rounded-lg border border-gray-200"
+                                                    >
+                                                        {/* Year Dropdown Header */}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setExpandedYears((previous) => ({
+                                                                    ...previous,
+                                                                    [item.year]: !previous[item.year]
+                                                                }))
+                                                            }
+                                                            className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left transition hover:bg-gray-50"
+                                                        >
+                                                            <div className="flex items-center gap-3">
+                                                                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-50 text-green-700">
+                                                                    {isExpanded ? "−" : "+"}
+                                                                </span>
+
+                                                                <div>
+                                                                    <p className="font-semibold text-gray-900">
+                                                                        {item.year}
+                                                                    </p>
+
+                                                                    <p className="mt-1 text-xs text-gray-500">
+                                                                        {item.orders || 0} Orders
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="text-right">
+                                                                <p className="font-semibold text-gray-900">
+                                                                    {formatSales(item.sales)}
+                                                                </p>
+
+                                                                <p className="mt-1 text-xs text-gray-500">
+                                                                    Total Sales
+                                                                </p>
+                                                            </div>
+                                                        </button>
+
+                                                        {/* Yearly Sales Progress */}
+                                                        <div className="px-4 pb-4">
+                                                            <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+                                                                <div
+                                                                    className="h-full rounded-full transition-all"
+                                                                    style={{
+                                                                        width: `${(Number(item.sales) / maxYearlySales) * 100}%`,
+                                                                        backgroundColor: "#2f7d3c"
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Monthly Breakdown */}
+                                                        {isExpanded && (
+                                                            <div className="border-t border-gray-200 bg-gray-50 p-4">
+                                                                <h4 className="mb-4 text-sm font-semibold text-gray-700">
+                                                                    Monthly Sales - {item.year}
+                                                                </h4>
+
+
+                                                                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                                                    {months.length > 0 ? (
+                                                                        months.map((month) => (
+                                                                            <div
+                                                                                key={month.monthNumber}
+                                                                                className="rounded-lg border border-gray-200 bg-white p-4"
+                                                                            >
+                                                                                <div className="mb-2 flex items-center justify-between gap-2">
+                                                                                    <span className="font-medium text-gray-700">
+                                                                                        {month.month}
+                                                                                    </span>
+
+                                                                                    <span className="text-sm font-semibold text-gray-900">
+                                                                                        {formatSales(month.sales)}
+                                                                                    </span>
+                                                                                </div>
+
+                                                                                <p className="mb-2 text-xs text-gray-500">
+                                                                                    {month.orders || 0} Orders
+                                                                                </p>
+
+                                                                                <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+                                                                                    <div
+                                                                                        className="h-full rounded-full"
+                                                                                        style={{
+                                                                                            width: `${(Number(month.sales) / maxMonthSales) * 100}%`,
+                                                                                            backgroundColor: "#2f7d3c"
+                                                                                        }}
+                                                                                    />
+                                                                                </div>
+                                                                            </div>
+                                                                        ))
+                                                                    ) : (
+                                                                        <p className="col-span-full text-sm text-gray-500">
+                                                                            No monthly sales data available.
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
+
 
 
                                 <div className="mt-8 rounded-lg border border-gray-200 p-6">

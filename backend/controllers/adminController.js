@@ -4,7 +4,6 @@ const Role = require("../models/Role");
 const Permission = require("../models/Permission");
 const Order = require("../models/Order");
 
-
 const getDashboard = async (req, res) => {
     try {
         // Bangladesh current date
@@ -45,19 +44,31 @@ const getDashboard = async (req, res) => {
 
             // All-time sales
             Order.aggregate([
-                { $match: { paymentStatus: "Paid" } },
+                {
+                    $match: {
+                        paymentStatus: "Paid"
+                    }
+                },
                 {
                     $group: {
                         _id: null,
-                        totalSales: { $sum: "$totalAmount" },
-                        totalOrders: { $sum: 1 }
+                        totalSales: {
+                            $sum: "$totalAmount"
+                        },
+                        totalOrders: {
+                            $sum: 1
+                        }
                     }
                 }
             ]),
 
             // Monthly sales
             Order.aggregate([
-                { $match: { paymentStatus: "Paid" } },
+                {
+                    $match: {
+                        paymentStatus: "Paid"
+                    }
+                },
                 {
                     $group: {
                         _id: {
@@ -67,42 +78,76 @@ const getDashboard = async (req, res) => {
                                 timezone: "Asia/Dhaka"
                             }
                         },
-                        sales: { $sum: "$totalAmount" },
-                        orders: { $sum: 1 }
+                        sales: {
+                            $sum: "$totalAmount"
+                        },
+                        orders: {
+                            $sum: 1
+                        }
                     }
                 },
-                { $sort: { _id: 1 } }
+                {
+                    $sort: {
+                        _id: 1
+                    }
+                }
             ]),
 
-            // Yearly sales
+            // Yearly sales with monthly breakdown
             Order.aggregate([
-                { $match: { paymentStatus: "Paid" } },
+                {
+                    $match: {
+                        paymentStatus: "Paid"
+                    }
+                },
                 {
                     $group: {
                         _id: {
-                            $dateToString: {
-                                format: "%Y",
-                                date: "$createdAt",
-                                timezone: "Asia/Dhaka"
+                            year: {
+                                $dateToString: {
+                                    format: "%Y",
+                                    date: "$createdAt",
+                                    timezone: "Asia/Dhaka"
+                                }
+                            },
+                            month: {
+                                $dateToString: {
+                                    format: "%m",
+                                    date: "$createdAt",
+                                    timezone: "Asia/Dhaka"
+                                }
                             }
                         },
-                        sales: { $sum: "$totalAmount" },
-                        orders: { $sum: 1 }
+                        sales: {
+                            $sum: "$totalAmount"
+                        },
+                        orders: {
+                            $sum: 1
+                        }
                     }
                 },
-                { $sort: { _id: 1 } }
+                {
+                    $sort: {
+                        "_id.year": 1,
+                        "_id.month": 1
+                    }
+                }
             ]),
 
             // Detailed paid orders from the last 12 months
             Order.find({
                 paymentStatus: "Paid",
-                createdAt: { $gte: startDate }
+                createdAt: {
+                    $gte: startDate
+                }
             })
                 .select(
                     "user items delivery totalAmount currency paymentMethod paymentStatus orderStatus createdAt"
                 )
                 .populate("user", "name email")
-                .sort({ createdAt: -1 })
+                .sort({
+                    createdAt: -1
+                })
         ]);
 
         // Map monthly sales
@@ -120,8 +165,13 @@ const getDashboard = async (req, res) => {
                 month: "2-digit"
             }).formatToParts(order.createdAt);
 
-            const year = parts.find(part => part.type === "year").value;
-            const month = parts.find(part => part.type === "month").value;
+            const year = parts.find(
+                part => part.type === "year"
+            ).value;
+
+            const month = parts.find(
+                part => part.type === "month"
+            ).value;
 
             const monthKey = `${year}-${month}`;
 
@@ -189,9 +239,86 @@ const getDashboard = async (req, res) => {
         // Current month sales
         const currentMonthData = monthlyMap.get(currentMonthKey);
 
+        // Create yearly sales map
+        const yearlyMap = new Map();
+
+        for (const item of yearlyData) {
+            const year = item._id.year;
+            const monthNumber = Number(item._id.month);
+
+            if (!yearlyMap.has(year)) {
+                yearlyMap.set(year, {
+                    year,
+                    sales: 0,
+                    orders: 0,
+                    months: []
+                });
+            }
+
+            const yearData = yearlyMap.get(year);
+
+            yearData.sales += item.sales;
+            yearData.orders += item.orders;
+
+            yearData.months.push({
+                month: new Date(
+                    Date.UTC(Number(year), monthNumber - 1, 1)
+                ).toLocaleString("en-US", {
+                    month: "long",
+                    timeZone: "UTC"
+                }),
+                monthNumber,
+                sales: item.sales,
+                orders: item.orders
+            });
+        }
+
+        // Prepare yearly chart with all 12 months
+        const yearlyChartData = Array.from(yearlyMap.values()).map(
+            yearData => {
+                const monthlySalesMap = new Map(
+                    yearData.months.map(item => [
+                        item.monthNumber,
+                        item
+                    ])
+                );
+
+                const months = [];
+
+                for (let monthNumber = 1; monthNumber <= 12; monthNumber++) {
+                    const existingMonth = monthlySalesMap.get(monthNumber);
+
+                    const monthName = new Date(
+                        Date.UTC(
+                            Number(yearData.year),
+                            monthNumber - 1,
+                            1
+                        )
+                    ).toLocaleString("en-US", {
+                        month: "long",
+                        timeZone: "UTC"
+                    });
+
+                    months.push({
+                        month: monthName,
+                        monthNumber,
+                        sales: existingMonth?.sales || 0,
+                        orders: existingMonth?.orders || 0
+                    });
+                }
+
+                return {
+                    year: yearData.year,
+                    sales: yearData.sales,
+                    orders: yearData.orders,
+                    months
+                };
+            }
+        );
+
         // Current year sales
-        const currentYearData = yearlyData.find(
-            item => item._id === String(currentYear)
+        const currentYearData = yearlyChartData.find(
+            item => item.year === String(currentYear)
         );
 
         const salesAnalytics = {
@@ -208,11 +335,7 @@ const getDashboard = async (req, res) => {
 
             monthlyChart: last12Months,
 
-            yearlyChart: yearlyData.map(item => ({
-                year: item._id,
-                sales: item.sales,
-                orders: item.orders
-            }))
+            yearlyChart: yearlyChartData
         };
 
         return res.json({
@@ -230,8 +353,6 @@ const getDashboard = async (req, res) => {
         });
     }
 };
-
-
 
 const getUsers = async (req, res) => {
     try {
