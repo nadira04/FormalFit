@@ -67,6 +67,7 @@ const Dashboard = ({ user, onBack }) => {
     const [permissions, setPermissions] = useState([]);
     const [products, setProducts] = useState([]);
     const [myOrders, setMyOrders] = useState([]);
+    const [expandedMonths, setExpandedMonths] = useState({});
     const [rewardStatus, setRewardStatus] = useState({
         isSubscriber: false,
         rewardPoints: 0,
@@ -1058,8 +1059,8 @@ const Dashboard = ({ user, onBack }) => {
 
                                                         <svg
                                                             className={`h-5 w-5 text-gray-500 transition-transform duration-200 ${expandedMonths[item.monthKey]
-                                                                    ? "rotate-180"
-                                                                    : ""
+                                                                ? "rotate-180"
+                                                                : ""
                                                                 }`}
                                                             fill="none"
                                                             stroke="currentColor"
