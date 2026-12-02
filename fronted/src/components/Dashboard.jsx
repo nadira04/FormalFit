@@ -1279,8 +1279,21 @@ const Dashboard = ({ user, onBack }) => {
                                                             className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left transition hover:bg-gray-50"
                                                         >
                                                             <div className="flex items-center gap-3">
-                                                                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-50 text-green-700">
-                                                                    {isExpanded ? "−" : "+"}
+                                                                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-50 text-green-700 transition-transform duration-200">
+                                                                    <svg
+                                                                        className={`h-5 w-5 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""
+                                                                            }`}
+                                                                        fill="none"
+                                                                        stroke="currentColor"
+                                                                        viewBox="0 0 24 24"
+                                                                    >
+                                                                        <path
+                                                                            strokeLinecap="round"
+                                                                            strokeLinejoin="round"
+                                                                            strokeWidth={2}
+                                                                            d="m6 9 6 6 6-6"
+                                                                        />
+                                                                    </svg>
                                                                 </span>
 
                                                                 <div>
