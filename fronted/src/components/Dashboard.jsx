@@ -1009,26 +1009,183 @@ const Dashboard = ({ user, onBack }) => {
                                     ))}
                                 </div>
 
+
                                 {/* Monthly Sales Report */}
                                 <div className="mt-8 rounded-lg border border-gray-200 bg-white p-6">
-                                    <h3 className="mb-5 text-lg font-semibold">Monthly Sales Report</h3>
+                                    <div className="mb-5">
+                                        <h3 className="text-lg font-semibold">
+                                            Monthly Sales Report
+                                        </h3>
 
-                                    <div className="space-y-4">
+                                        <p className="mt-1 text-sm text-gray-500">
+                                            Monthly sales and detailed paid order history.
+                                        </p>
+                                    </div>
+
+                                    <div className="space-y-6">
                                         {monthlyChart.map((item) => (
-                                            <div key={item.month}>
-                                                <div className="mb-1 flex justify-between text-sm">
-                                                    <span>{item.month}</span>
-                                                    <span className="font-medium">{formatSales(item.sales)}</span>
+                                            <div
+                                                key={item.monthKey}
+                                                className="rounded-lg border border-gray-200 p-4"
+                                            >
+                                                {/* Month Summary */}
+                                                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                                    <div>
+                                                        <h4 className="font-semibold">
+                                                            {item.month} {item.year}
+                                                        </h4>
+
+                                                        <p className="mt-1 text-xs text-gray-500">
+                                                            {item.orders} Paid Orders
+                                                        </p>
+                                                    </div>
+
+                                                    <p className="text-lg font-bold text-green-700">
+                                                        {formatSales(item.sales)}
+                                                    </p>
                                                 </div>
-                                                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+
+                                                {/* Sales Progress */}
+                                                <div className="mb-4 h-3 overflow-hidden rounded-full bg-gray-100">
                                                     <div
                                                         className="h-full rounded-full"
                                                         style={{
-                                                            width: `${(Number(item.sales) / maxMonthlySales) * 100}%`,
+                                                            width: `${Math.min(
+                                                                (Number(item.sales) / maxMonthlySales) * 100,
+                                                                100
+                                                            )}%`,
                                                             backgroundColor: "#2f7d3c"
                                                         }}
                                                     />
                                                 </div>
+
+                                                {/* Order Details */}
+                                                {item.orderDetails?.length > 0 ? (
+                                                    <div className="space-y-3">
+                                                        {item.orderDetails.map((order) => (
+                                                            <div
+                                                                key={order._id}
+                                                                className="rounded-md border border-gray-200 p-4"
+                                                            >
+                                                                {/* Order Header */}
+                                                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                                                    <div>
+                                                                        <p className="font-semibold">
+                                                                            Order #
+                                                                            {order._id.slice(-8).toUpperCase()}
+                                                                        </p>
+
+                                                                        <p className="mt-1 text-xs text-gray-500">
+                                                                            {new Date(
+                                                                                order.createdAt
+                                                                            ).toLocaleString("en-GB", {
+                                                                                timeZone: "Asia/Dhaka",
+                                                                                day: "2-digit",
+                                                                                month: "short",
+                                                                                year: "numeric",
+                                                                                hour: "2-digit",
+                                                                                minute: "2-digit",
+                                                                                hour12: true
+                                                                            })}
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <p className="font-semibold text-green-700">
+                                                                        {formatSales(order.totalAmount)}
+                                                                    </p>
+                                                                </div>
+
+                                                                {/* Customer Information */}
+                                                                <div className="mt-3 rounded-md bg-gray-50 p-3">
+                                                                    <p className="text-sm font-medium">
+                                                                        {order.customerName}
+                                                                    </p>
+
+                                                                    <p className="text-xs text-gray-500">
+                                                                        {order.customerEmail}
+                                                                    </p>
+                                                                </div>
+
+                                                                {/* Products */}
+                                                                <div className="mt-3 space-y-3">
+                                                                    {(order.items || []).map(
+                                                                        (product, index) => (
+                                                                            <div
+                                                                                key={index}
+                                                                                className="flex flex-wrap items-center gap-3 border-b border-gray-100 pb-3 last:border-0"
+                                                                            >
+                                                                                {product.image && (
+                                                                                    <img
+                                                                                        src={product.image}
+                                                                                        alt={product.name}
+                                                                                        className="h-14 w-14 rounded-md border object-cover"
+                                                                                    />
+                                                                                )}
+
+                                                                                <div className="min-w-0 flex-1">
+                                                                                    <p className="text-sm font-medium">
+                                                                                        {product.name}
+                                                                                    </p>
+
+                                                                                    <p className="mt-1 text-xs text-gray-500">
+                                                                                        Quantity: {product.quantity}
+                                                                                        {product.size &&
+                                                                                            ` | Size: ${product.size}`}
+                                                                                    </p>
+
+                                                                                    <p className="text-xs text-gray-500">
+                                                                                        Unit Price:{" "}
+                                                                                        {formatSales(product.price)}
+                                                                                    </p>
+                                                                                </div>
+
+                                                                                <p className="text-sm font-semibold">
+                                                                                    {formatSales(
+                                                                                        product.price * product.quantity
+                                                                                    )}
+                                                                                </p>
+                                                                            </div>
+                                                                        )
+                                                                    )}
+                                                                </div>
+
+                                                                {/* Payment Information */}
+                                                                <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-3 text-xs">
+                                                                    <div>
+                                                                        <p className="text-gray-500">
+                                                                            Payment Method
+                                                                        </p>
+                                                                        <p className="mt-1 font-medium">
+                                                                            {order.paymentMethod}
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <div>
+                                                                        <p className="text-gray-500">
+                                                                            Payment Status
+                                                                        </p>
+                                                                        <p className="mt-1 font-semibold text-green-700">
+                                                                            {order.paymentStatus}
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <div>
+                                                                        <p className="text-gray-500">
+                                                                            Order Status
+                                                                        </p>
+                                                                        <p className="mt-1 font-medium">
+                                                                            {order.orderStatus}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <p className="rounded-md bg-gray-50 p-4 text-center text-sm text-gray-500">
+                                                        No paid orders in this month.
+                                                    </p>
+                                                )}
                                             </div>
                                         ))}
                                     </div>
