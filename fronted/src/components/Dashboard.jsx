@@ -383,13 +383,23 @@ const Dashboard = ({ user, onBack }) => {
         setNotice("");
 
         try {
-            const result = await apiRequest("/subscribers/send-bulk", {
+            const response = await fetch("/api/send-bulk-email", {
                 method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`
+                },
                 body: JSON.stringify({
                     subject: bulkEmailForm.subject.trim(),
                     message: bulkEmailForm.message.trim()
                 })
             });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.message || "Failed to send emails.");
+            }
 
             setBulkEmailResult({
                 sent: result.sent ?? result.sentCount ?? 0,
