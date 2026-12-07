@@ -236,7 +236,16 @@ const sendBulkEmail = async (req, res) => {
         const sent = results.filter(
             (result) => result.status === "fulfilled"
         ).length;
-
+        results.forEach((result, index) => {
+            if (result.status === "rejected") {
+                console.error("Email failed:", {
+                    email: subscribers[index].email,
+                    error: result.reason?.message,
+                    code: result.reason?.code,
+                    response: result.reason?.response
+                });
+            }
+        });
         const failed = results.length - sent;
 
         return res.status(200).json({
