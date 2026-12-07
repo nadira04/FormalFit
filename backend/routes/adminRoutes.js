@@ -24,7 +24,8 @@ const {
     deleteContact
 } = require("../controllers/contactController");
 const {
-    getSubscribers
+    getSubscribers,
+    sendBulkEmail
 } = require("../controllers/subscriptionController");
 
 const router = express.Router();
@@ -144,5 +145,11 @@ router.get(
     authMiddleware,
     permissionMiddleware("user.view"),
     getSubscribers
+);
+router.post(
+    "/subscribers/send-bulk",
+    authMiddleware,
+    permissionMiddleware("user.view"),
+    sendBulkEmail
 );
 module.exports = router;

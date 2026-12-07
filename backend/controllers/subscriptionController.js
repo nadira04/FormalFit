@@ -167,6 +167,96 @@ const createSubscription = async (req, res) => {
     }
 };
 
+const sendBulkEmail = async (req, res) => {
+    try {
+        const subject = String(req.body.subject || "").trim();
+        const message = String(req.body.message || "").trim();
+
+        if (!subject || !message) {
+            return res.status(400).json({
+                success: false,
+                message: "Subject and message are required."
+            });
+        }
+
+        if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) {
+            return res.status(500).json({
+                success: false,
+                message: "Email credentials are missing."
+            });
+        }
+
+        const subscribers = await Subscriber.find().select("email");
+
+        if (subscribers.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "No subscribers found."
+            });
+        }
+
+        const transporter = createTransporter();
+
+        const results = await Promise.allSettled(
+            subscribers.map((subscriber) =>
+                transporter.sendMail({
+                    from: `"FormalFit" <${process.env.EMAIL_USER}>`,
+                    to: subscriber.email,
+                    subject,
+                    text: message,
+                    html: `
+                        <div style="
+                            max-width: 600px;
+                            margin: auto;
+                            padding: 30px;
+                            font-family: Arial, sans-serif;
+                            background: #f8f9fa;
+                            color: #333;
+                            border-radius: 10px;
+                        ">
+                            <h2 style="color: #2f7d3c;">
+                                FormalFit
+                            </h2>
+                            <div style="line-height: 1.7; white-space: pre-wrap;">
+                                ${message.replace(/&/g, "&amp;")
+                            .replace(/</g, "&lt;")
+                            .replace(/>/g, "&gt;")}
+                            </div>
+                            <hr style="border: 1px solid #ddd;">
+                            <p style="color: #999; font-size: 12px;">
+                                © ${new Date().getFullYear()} FormalFit.
+                                All rights reserved.
+                            </p>
+                        </div>
+                    `
+                })
+            )
+        );
+
+        const sent = results.filter(
+            (result) => result.status === "fulfilled"
+        ).length;
+
+        const failed = results.length - sent;
+
+        return res.status(200).json({
+            success: true,
+            total: subscribers.length,
+            sent,
+            failed,
+            message: `Email sent to ${sent} subscribers. ${failed} failed.`
+        });
+
+    } catch (error) {
+        console.error("Bulk Email Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to send bulk emails."
+        });
+    }
+};
+
 
 // Get All Subscribers (For Admin Dashboard)
 const getSubscribers = async (req, res) => {
@@ -196,5 +286,6 @@ const getSubscribers = async (req, res) => {
 
 module.exports = {
     createSubscription,
-    getSubscribers
+    getSubscribers,
+    sendBulkEmail
 };

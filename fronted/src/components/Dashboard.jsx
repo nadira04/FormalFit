@@ -79,6 +79,13 @@ const Dashboard = ({ user, onBack }) => {
     const [contacts, setContacts] = useState([]);
     const [subscribers, setSubscribers] = useState([]);
     const [subscriberLoading, setSubscriberLoading] = useState(false);
+    const [bulkEmailForm, setBulkEmailForm] = useState({
+        subject: "",
+        message: ""
+    });
+
+    const [bulkEmailSending, setBulkEmailSending] = useState(false);
+    const [bulkEmailResult, setBulkEmailResult] = useState(null);
     const [contactStats, setContactStats] = useState({
         totalMessages: 0,
         unreadMessages: 0
@@ -351,7 +358,59 @@ const Dashboard = ({ user, onBack }) => {
                 : [...previous.permissions, id]
         }));
     };
+    const sendBulkEmail = async (event) => {
+        event.preventDefault();
 
+        if (subscribers.length === 0) {
+            setError("No newsletter subscribers available.");
+            return;
+        }
+
+        if (!bulkEmailForm.subject.trim() || !bulkEmailForm.message.trim()) {
+            setError("Please enter both subject and message.");
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Are you sure you want to send this email to all ${subscribers.length} newsletter subscribers?`
+        );
+
+        if (!confirmed) return;
+
+        setBulkEmailSending(true);
+        setBulkEmailResult(null);
+        setError("");
+        setNotice("");
+
+        try {
+            const result = await apiRequest("/subscribers/send-bulk", {
+                method: "POST",
+                body: JSON.stringify({
+                    subject: bulkEmailForm.subject.trim(),
+                    message: bulkEmailForm.message.trim()
+                })
+            });
+
+            setBulkEmailResult({
+                sent: result.sent ?? result.sentCount ?? 0,
+                failed: result.failed ?? result.failedCount ?? 0,
+                total: result.total ?? subscribers.length
+            });
+
+            showNotice(
+                result.message || "Bulk email sending completed."
+            );
+
+            setBulkEmailForm({
+                subject: "",
+                message: ""
+            });
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBulkEmailSending(false);
+        }
+    };
     const saveRole = async (event) => {
         event.preventDefault();
         setSaving(true);
@@ -2122,7 +2181,129 @@ const Dashboard = ({ user, onBack }) => {
                                         </p>
                                     </div>
                                 </div>
+                                {/* Bulk Email Section */}
+                                <div className="mb-8 rounded-xl border border-gray-200 bg-white p-6">
+                                    <div className="mb-5">
+                                        <h3 className="text-lg font-semibold">
+                                            Send Bulk Email
+                                        </h3>
 
+                                        <p className="mt-1 text-sm text-gray-500">
+                                            Send an email directly to all newsletter subscribers.
+                                        </p>
+
+                                        <p className="mt-2 text-sm font-medium text-green-700">
+                                            Recipients: {subscribers.length} subscribers
+                                        </p>
+                                    </div>
+
+                                    <form onSubmit={sendBulkEmail} className="space-y-4">
+                                        <div>
+                                            <label className="text-sm font-medium">
+                                                Email Subject
+                                            </label>
+
+                                            <input
+                                                type="text"
+                                                value={bulkEmailForm.subject}
+                                                onChange={(e) =>
+                                                    setBulkEmailForm((prev) => ({
+                                                        ...prev,
+                                                        subject: e.target.value
+                                                    }))
+                                                }
+                                                placeholder="Enter email subject"
+                                                className={inputClass}
+                                                required
+                                                maxLength={150}
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="text-sm font-medium">
+                                                Email Message
+                                            </label>
+
+                                            <textarea
+                                                value={bulkEmailForm.message}
+                                                onChange={(e) =>
+                                                    setBulkEmailForm((prev) => ({
+                                                        ...prev,
+                                                        message: e.target.value
+                                                    }))
+                                                }
+                                                placeholder="Write your newsletter email here..."
+                                                rows={7}
+                                                className={inputClass}
+                                                required
+                                                maxLength={10000}
+                                            />
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    bulkEmailSending ||
+                                                    subscribers.length === 0 ||
+                                                    !bulkEmailForm.subject.trim() ||
+                                                    !bulkEmailForm.message.trim()
+                                                }
+                                                className={buttonClass}
+                                            >
+                                                {bulkEmailSending
+                                                    ? "Sending Emails..."
+                                                    : `Send to All ${subscribers.length} Subscribers`}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setBulkEmailForm({
+                                                        subject: "",
+                                                        message: ""
+                                                    });
+                                                    setBulkEmailResult(null);
+                                                }}
+                                                disabled={bulkEmailSending}
+                                                className={secondaryButtonClass}
+                                            >
+                                                Clear
+                                            </button>
+                                        </div>
+                                    </form>
+
+                                    {bulkEmailResult && (
+                                        <div className="mt-5 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                                            <h4 className="font-semibold">
+                                                Email Sending Report
+                                            </h4>
+
+                                            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                                                <div>
+                                                    <p className="text-sm text-gray-500">Total</p>
+                                                    <p className="text-xl font-semibold">
+                                                        {bulkEmailResult.total}
+                                                    </p>
+                                                </div>
+
+                                                <div>
+                                                    <p className="text-sm text-gray-500">Sent</p>
+                                                    <p className="text-xl font-semibold text-green-700">
+                                                        {bulkEmailResult.sent}
+                                                    </p>
+                                                </div>
+
+                                                <div>
+                                                    <p className="text-sm text-gray-500">Failed</p>
+                                                    <p className="text-xl font-semibold text-red-600">
+                                                        {bulkEmailResult.failed}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
                                 {/* Subscriber Table */}
                                 {subscriberLoading ? (
                                     <div className="rounded-lg border border-gray-200 p-8 text-center text-sm text-gray-500">
