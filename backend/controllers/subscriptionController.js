@@ -99,6 +99,55 @@ FormalFit Team`,
     await transporter.sendMail(mailOptions);
 };
 
+const sendStockOutEmail = async (email, productName, size = null) => {
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) {
+        throw new Error("Gmail credentials are missing.");
+    }
+
+    const transporter = createTransporter();
+
+    const sizeText = size ? ` (Size: ${size})` : "";
+
+    await transporter.sendMail({
+        from: `"FormalFit" <${process.env.EMAIL_USER}>`,
+        to: email,
+        subject: "Sorry! Product Out of Stock - FormalFit",
+
+        text: `Hello,
+
+We're sorry! The product "${productName}"${sizeText} is no longer available.
+
+Another customer successfully reserved the last available stock before your order could be confirmed.
+
+Please visit FormalFit and explore our other collections.
+
+Best Regards,
+FormalFit Team`,
+
+        html: `
+            <div style="max-width:600px;margin:auto;padding:30px;
+                font-family:Arial,sans-serif;background:#f8f9fa;
+                color:#333;border-radius:10px;">
+                <h1 style="color:#2f7d3c;text-align:center;">
+                    FormalFit
+                </h1>
+                <h2>Sorry! Product Out of Stock</h2>
+                <p>We're sorry! <strong>${productName}</strong>
+                ${size ? `(Size: ${size})` : ""} is no longer available.</p>
+                <p>Another customer successfully reserved the last
+                available stock before your order could be confirmed.</p>
+                <p>Please explore our other collections.</p>
+                <a href="https://formal-fit.vercel.app/"
+                   style="display:inline-block;background:#2f7d3c;
+                   color:white;padding:12px 25px;text-decoration:none;
+                   border-radius:5px;">
+                    Visit FormalFit
+                </a>
+            </div>
+        `
+    });
+};
+
 
 // Create Subscription
 const createSubscription = async (req, res) => {
@@ -292,9 +341,9 @@ const getSubscribers = async (req, res) => {
     }
 };
 
-
 module.exports = {
     createSubscription,
     getSubscribers,
-    sendBulkEmail
+    sendBulkEmail,
+    sendStockOutEmail
 };

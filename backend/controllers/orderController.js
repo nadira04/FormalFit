@@ -7,6 +7,7 @@ const User = require("../models/user");
 const Subscriber = require("../models/Subscriber");
 const Coupon = require("../models/Coupon");
 const Discount = require("../models/Discount");
+const { sendStockOutEmail } = require("./subscriptionController");
 
 const FRONTEND_URL = (
     process.env.FRONTEND_URL || "https://formal-fit.vercel.app"
@@ -33,6 +34,7 @@ const getSSLCommerzConfig = () => {
     };
 };
 
+// Atomically reserve product stock
 const reserveStock = async (item) => {
     const quantity = item.quantity;
 
@@ -75,6 +77,7 @@ const reserveStock = async (item) => {
     );
 };
 
+// Roll back stock if an order cannot be completed
 const rollbackReservedItems = async (items) => {
     for (const item of [...items].reverse()) {
         if (item.size) {
@@ -106,6 +109,7 @@ const rollbackReservedItems = async (items) => {
     }
 };
 
+// Restore stock for cancelled or failed orders
 const restoreOrderStock = async (order) => {
     if (!order || !order.stockReserved || order.stockRestored) {
         return;
@@ -556,6 +560,7 @@ const markOrderAsPaid = async (order, validation, valId) => {
     return true;
 };
 
+// CREATE ORDER
 exports.createOrder = async (req, res) => {
     let order;
     let reservedItems = [];
@@ -628,6 +633,7 @@ exports.createOrder = async (req, res) => {
             }
         }
 
+        // Normalize cart items
         const normalizedItems = [];
 
         for (const item of requestedItems) {
@@ -675,7 +681,6 @@ exports.createOrder = async (req, res) => {
             }
         }
 
-
         const productIds = [
             ...new Set(
                 normalizedItems.map((item) => String(item.productId))
@@ -698,7 +703,6 @@ exports.createOrder = async (req, res) => {
             });
         }
 
-
         const now = new Date();
 
         const activeDiscounts = await Discount.find({
@@ -711,6 +715,7 @@ exports.createOrder = async (req, res) => {
         let subtotal = 0;
         let discountedSubtotal = 0;
 
+        // Validate products and calculate discounts
         for (const item of normalizedItems) {
             const product = productMap.get(item.productId);
 
@@ -739,6 +744,8 @@ exports.createOrder = async (req, res) => {
                 });
             }
 
+            // Check size selection, but do not check stock here.
+            // Final stock availability is checked atomically by reserveStock().
             if (product.hasSizes) {
                 if (!item.size) {
                     return res.status(400).json({
@@ -755,22 +762,10 @@ exports.createOrder = async (req, res) => {
                         message: `Invalid size for ${product.name}.`
                     });
                 }
-
-                if (selectedSize.stockQuantity < item.quantity) {
-                    return res.status(400).json({
-                        message: `Not enough stock for ${product.name} (${item.size}).`
-                    });
-                }
             } else {
                 if (item.size) {
                     return res.status(400).json({
                         message: `${product.name} does not have sizes.`
-                    });
-                }
-
-                if (product.stockQuantity < item.quantity) {
-                    return res.status(400).json({
-                        message: `Not enough stock for ${product.name}.`
                     });
                 }
             }
@@ -977,7 +972,7 @@ exports.createOrder = async (req, res) => {
             discountAmount = rewardDiscountAmount;
         }
 
-        // Reserve coupon usage and recalculate with reserved coupon data
+        // Reserve coupon usage
         if (couponToApply) {
             const reservedCoupon = await reserveCouponUsage(
                 couponToApply._id
@@ -1152,6 +1147,7 @@ exports.createOrder = async (req, res) => {
             couponReservationTransferred = true;
         }
 
+        // Atomically reserve stock for every order item
         for (const item of order.items) {
             const reservedProduct = await reserveStock({
                 product: item.product,
@@ -1160,14 +1156,31 @@ exports.createOrder = async (req, res) => {
             });
 
             if (!reservedProduct) {
+                // Restore any earlier items reserved in this same order
                 await rollbackReservedItems(reservedItems);
                 reservedItems = [];
 
+                // Restore reward points and coupon usage
                 await restoreRewardPoints(order);
                 await restoreCouponUsage(order);
 
+                // Delete unsuccessful order
                 await Order.findByIdAndDelete(order._id);
                 order = null;
+
+                // Send stock-out email to the customer
+                try {
+                    await sendStockOutEmail(
+                        delivery.email,
+                        item.name,
+                        item.size
+                    );
+                } catch (emailError) {
+                    console.error(
+                        "Stock-out email error:",
+                        emailError.message
+                    );
+                }
 
                 return res.status(400).json({
                     message: `Sorry, ${item.name} is no longer available in the requested quantity.`
@@ -1181,12 +1194,14 @@ exports.createOrder = async (req, res) => {
             });
         }
 
+        // Mark stock as reserved after all items are reserved
         order.stockReserved = true;
         await order.save();
 
         stockMarkedReserved = true;
         reservedItems = [];
 
+        // COD order
         if (paymentMethod === "COD") {
             return res.status(201).json({
                 message: "Order placed successfully.",
@@ -1194,6 +1209,7 @@ exports.createOrder = async (req, res) => {
             });
         }
 
+        // SSLCommerz payment initiation
         const config = getSSLCommerzConfig();
         const paymentData = new URLSearchParams();
 
@@ -1406,6 +1422,7 @@ exports.createOrder = async (req, res) => {
     }
 };
 
+// SSLCommerz SUCCESS
 exports.sslSuccess = async (req, res) => {
     try {
         const { tran_id, val_id } = req.body;
@@ -1464,8 +1481,7 @@ exports.sslSuccess = async (req, res) => {
             await order.save();
 
             return res.redirect(
-                `${FRONTEND_URL}/?payment=${verification.risky ? "review" : "failed"
-                }`
+                `${FRONTEND_URL}/?payment=${verification.risky ? "review" : "failed"}`
             );
         }
 
@@ -1497,6 +1513,7 @@ exports.sslSuccess = async (req, res) => {
     }
 };
 
+// SSLCommerz FAILED
 exports.sslFail = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -1529,6 +1546,7 @@ exports.sslFail = async (req, res) => {
     }
 };
 
+// SSLCommerz CANCEL
 exports.sslCancel = async (req, res) => {
     try {
         const { tran_id } = req.body;
@@ -1561,6 +1579,7 @@ exports.sslCancel = async (req, res) => {
     }
 };
 
+// SSLCommerz IPN
 exports.sslIPN = async (req, res) => {
     try {
         const { tran_id, val_id } = req.body;
@@ -1627,6 +1646,7 @@ exports.sslIPN = async (req, res) => {
     }
 };
 
+// REWARD STATUS
 exports.getRewardStatus = async (req, res) => {
     try {
         const user = await User.findById(req.user._id)
@@ -1662,6 +1682,7 @@ exports.getRewardStatus = async (req, res) => {
     }
 };
 
+// GET MY ORDERS
 exports.getMyOrders = async (req, res) => {
     try {
         const orders = await Order.find({
@@ -1684,6 +1705,7 @@ exports.getMyOrders = async (req, res) => {
     }
 };
 
+// GET ALL ORDERS
 exports.getAllOrders = async (req, res) => {
     try {
         const orders = await Order.find()
@@ -1705,6 +1727,7 @@ exports.getAllOrders = async (req, res) => {
     }
 };
 
+// UPDATE ORDER STATUS
 exports.updateOrderStatus = async (req, res) => {
     try {
         const { status } = req.body;
@@ -1779,6 +1802,7 @@ exports.updateOrderStatus = async (req, res) => {
     }
 };
 
+// UPDATE PAYMENT STATUS
 exports.updatePaymentStatus = async (req, res) => {
     try {
         const { paymentStatus } = req.body;
