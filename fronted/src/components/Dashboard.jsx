@@ -959,9 +959,6 @@ const Dashboard = ({ user, onBack }) => {
                 discountType: couponForm.discountType,
                 discountValue: Number(couponForm.discountValue),
                 minimumOrderAmount: Number(couponForm.minimumOrderAmount || 0),
-                maximumDiscount: couponForm.maximumDiscount === ""
-                    ? null
-                    : Number(couponForm.maximumDiscount),
                 startDate: couponForm.startDate,
                 endDate: couponForm.endDate,
                 usageLimit: couponForm.usageLimit === ""
@@ -987,7 +984,6 @@ const Dashboard = ({ user, onBack }) => {
             setCouponSaving(false);
         }
     };
-
     const editCoupon = (coupon) => {
         setCouponForm({
             id: coupon._id,
@@ -997,9 +993,6 @@ const Dashboard = ({ user, onBack }) => {
             discountType: coupon.discountType || "percentage",
             discountValue: String(coupon.discountValue ?? ""),
             minimumOrderAmount: String(coupon.minimumOrderAmount ?? 0),
-            maximumDiscount: coupon.maximumDiscount == null
-                ? ""
-                : String(coupon.maximumDiscount),
             startDate: coupon.startDate
                 ? new Date(coupon.startDate).toISOString().slice(0, 10)
                 : "",
@@ -2928,21 +2921,7 @@ const Dashboard = ({ user, onBack }) => {
                                             />
                                         </label>
 
-                                        <label className="text-sm font-medium">
-                                            Maximum Discount ($)
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                step="0.01"
-                                                value={couponForm.maximumDiscount}
-                                                onChange={(e) => setCouponForm({
-                                                    ...couponForm,
-                                                    maximumDiscount: e.target.value
-                                                })}
-                                                placeholder="Leave empty for no limit"
-                                                className={inputClass}
-                                            />
-                                        </label>
+
 
                                         <label className="text-sm font-medium">
                                             Usage Limit

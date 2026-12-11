@@ -121,8 +121,8 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
             key={item}
             onClick={() => setCategory(item)}
             className={`px-4 py-2 rounded-full border text-sm transition ${category === item
-                ? "bg-black text-white border-black"
-                : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+              ? "bg-black text-white border-black"
+              : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
               }`}
           >
             {item}
@@ -149,6 +149,14 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
               ? sizes.some((size) => Number(size.stockQuantity) > 0)
               : Number(item.stockQuantity || 0) > 0;
 
+            const discountPercentage = Number(
+              item.effectiveDiscountPercentage || 0
+            );
+
+            const hasDiscount =
+              discountPercentage > 0 &&
+              Number(item.discountedPrice) < Number(item.price);
+
             return (
               <div
                 key={item._id || item.id}
@@ -160,7 +168,14 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
                   className="block w-full text-left cursor-pointer"
                   aria-label={`View ${item.name} details`}
                 >
-                  <div className="overflow-hidden bg-gray-100 rounded-sm">
+                  <div className="relative overflow-hidden bg-gray-100 rounded-sm">
+
+                    {hasDiscount && (
+                      <span className="absolute top-2 left-2 z-10 bg-red-600 text-white text-xs font-semibold px-2 py-1 rounded">
+                        {discountPercentage}% OFF
+                      </span>
+                    )}
+
                     <img
                       src={item.image}
                       alt={item.name}
@@ -173,10 +188,26 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
                   </p>
                 </button>
 
-                <p className="text-sm font-medium">
-                  {getCurrencySymbol(item.currency)}
-                  {item.price}
-                </p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {hasDiscount ? (
+                    <>
+                      <span className="text-sm font-semibold text-red-600">
+                        {getCurrencySymbol(item.currency)}
+                        {Number(item.discountedPrice).toFixed(2)}
+                      </span>
+
+                      <span className="text-xs text-gray-400 line-through">
+                        {getCurrencySymbol(item.currency)}
+                        {Number(item.price).toFixed(2)}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-sm font-medium">
+                      {getCurrencySymbol(item.currency)}
+                      {item.price}
+                    </span>
+                  )}
+                </div>
 
                 <p className="text-xs text-gray-500 mt-1">
                   {item.category}
@@ -193,8 +224,8 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
 
                 {cartMessages[item._id] && (
                   <p className={`mt-2 text-xs text-center ${cartMessages[item._id] === "Added to Cart!"
-                      ? "text-green-600"
-                      : "text-red-600"
+                    ? "text-green-600"
+                    : "text-red-600"
                     }`}>
                     {cartMessages[item._id]}
                   </p>

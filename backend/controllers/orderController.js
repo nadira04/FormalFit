@@ -324,13 +324,6 @@ const calculateCouponDiscount = (coupon, amount) => {
         ? amount * (coupon.discountValue / 100)
         : coupon.discountValue;
 
-    if (
-        coupon.discountType === "percentage" &&
-        coupon.maximumDiscount != null
-    ) {
-        discount = Math.min(discount, coupon.maximumDiscount);
-    }
-
     return Number(Math.min(discount, amount).toFixed(2));
 };
 

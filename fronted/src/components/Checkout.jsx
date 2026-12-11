@@ -142,32 +142,84 @@ const Checkout = ({
         (item) => item.code === countryCode
     ) || countries[0];
 
-    // Calculate original subtotal and product discount
+    // Product pricing: individual, category and global discounts
+    const getProductPricing = (product) => {
+        const originalPrice = Number(product?.price || 0);
+
+        const effectiveDiscountPercentage = Number(
+            product?.effectiveDiscountPercentage || 0
+        );
+
+        const apiDiscountedPrice = Number(product?.discountedPrice);
+
+        // Use effective discount calculated by backend
+        if (
+            effectiveDiscountPercentage > 0 &&
+            Number.isFinite(apiDiscountedPrice) &&
+            apiDiscountedPrice >= 0 &&
+            apiDiscountedPrice < originalPrice
+        ) {
+            return {
+                originalPrice,
+                discountedPrice: apiDiscountedPrice,
+                discountPercentage: effectiveDiscountPercentage,
+                hasDiscount: true
+            };
+        }
+
+        // Fallback for old cart items with individual discounts
+        const individualDiscountEnabled =
+            product?.discountEnabled === true;
+
+        const individualPercentage = Math.min(
+            90,
+            Math.max(0, Number(product?.discountPercentage || 0))
+        );
+
+        if (individualDiscountEnabled && individualPercentage > 0) {
+            const discountedPrice = Number(
+                (
+                    originalPrice *
+                    (1 - individualPercentage / 100)
+                ).toFixed(2)
+            );
+
+            return {
+                originalPrice,
+                discountedPrice,
+                discountPercentage: individualPercentage,
+                hasDiscount: discountedPrice < originalPrice
+            };
+        }
+
+        return {
+            originalPrice,
+            discountedPrice: originalPrice,
+            discountPercentage: 0,
+            hasDiscount: false
+        };
+    };
+
+    // Calculate original subtotal
     const originalSubtotal = items.reduce((total, item) => {
         return total +
             Number(item.product?.price || 0) *
             Number(item.quantity || 1);
     }, 0);
 
+    // Calculate product discount
     const productDiscountAmount = items.reduce((total, item) => {
-        const product = item.product;
+        const pricing = getProductPricing(item.product);
         const quantity = Number(item.quantity || 1);
 
-        const enabled = product?.discountEnabled === true;
-        const percentage = Math.min(
-            100,
-            Math.max(0, Number(product?.discountPercentage || 0))
-        );
-
-        if (!enabled || percentage <= 0) {
-            return total;
-        }
-
         return total +
-            (Number(product.price || 0) * percentage / 100) *
-            quantity;
+            (
+                pricing.originalPrice -
+                pricing.discountedPrice
+            ) * quantity;
     }, 0);
 
+    // Subtotal after product discounts
     const discountedSubtotal = Math.max(
         0,
         Number((originalSubtotal - productDiscountAmount).toFixed(2))
@@ -197,16 +249,20 @@ const Checkout = ({
         )
         : 0;
 
-    // Reward discount is calculated after coupon discount
+    // Calculate amount after coupon
     const amountAfterCoupon = Math.max(
         0,
         discountedSubtotal - couponDiscountAmount
     );
 
+    // Reward discount is calculated after coupon discount
     const rewardDiscount =
         redeemRewardPoints && canRedeemRewards
             ? Number(
-                (amountAfterCoupon * REWARD_DISCOUNT_PERCENT / 100).toFixed(2)
+                (
+                    amountAfterCoupon *
+                    REWARD_DISCOUNT_PERCENT / 100
+                ).toFixed(2)
             )
             : 0;
 
@@ -346,8 +402,7 @@ const Checkout = ({
                 0
             );
 
-            // Calculate discount from coupon details if the API
-            // does not return a calculated discount amount.
+            // Calculate discount if API does not return amount
             if (!discountAmount) {
                 const discountValue = Number(
                     coupon.discountValue || 0
@@ -356,16 +411,6 @@ const Checkout = ({
                 if (coupon.discountType === "percentage") {
                     discountAmount =
                         discountedSubtotal * discountValue / 100;
-
-                    if (
-                        coupon.maximumDiscount !== null &&
-                        coupon.maximumDiscount !== undefined
-                    ) {
-                        discountAmount = Math.min(
-                            discountAmount,
-                            Number(coupon.maximumDiscount)
-                        );
-                    }
                 } else if (coupon.discountType === "fixed") {
                     discountAmount = discountValue;
                 }
@@ -455,7 +500,10 @@ const Checkout = ({
         }
 
         if (couponLoading) {
-            showToast("Please wait while coupon is being verified.", "error");
+            showToast(
+                "Please wait while coupon is being verified.",
+                "error"
+            );
             return;
         }
 
@@ -646,8 +694,8 @@ const Checkout = ({
                                         value={phone}
                                         onChange={handlePhoneChange}
                                         className={`col-span-2 w-full rounded-md border px-3 py-3 text-sm outline-none ${phoneError
-                                                ? "border-red-500"
-                                                : "border-gray-300 focus:border-black"
+                                            ? "border-red-500"
+                                            : "border-gray-300 focus:border-black"
                                             }`}
                                         placeholder="Phone number"
                                         required
@@ -751,8 +799,8 @@ const Checkout = ({
                         <div className="mt-5 space-y-4">
 
                             <label className={`flex cursor-pointer items-center gap-4 rounded-lg border p-4 transition ${paymentMethod === "COD"
-                                    ? "border-black bg-gray-50"
-                                    : "border-gray-200"
+                                ? "border-black bg-gray-50"
+                                : "border-gray-200"
                                 }`}>
                                 <input
                                     type="radio"
@@ -777,8 +825,8 @@ const Checkout = ({
                             </label>
 
                             <label className={`flex cursor-pointer items-center gap-4 rounded-lg border p-4 transition ${paymentMethod === "SSLCommerz"
-                                    ? "border-black bg-gray-50"
-                                    : "border-gray-200"
+                                ? "border-black bg-gray-50"
+                                : "border-gray-200"
                                 }`}>
                                 <input
                                     type="radio"
@@ -820,28 +868,10 @@ const Checkout = ({
                             {items.map((item, index) => {
                                 const product = item.product;
                                 const quantity = Number(item.quantity || 1);
-                                const originalPrice = Number(product.price || 0);
+                                const pricing = getProductPricing(product);
 
-                                const discountEnabled =
-                                    product.discountEnabled === true;
-
-                                const discountPercentage = Math.min(
-                                    100,
-                                    Math.max(
-                                        0,
-                                        Number(product.discountPercentage || 0)
-                                    )
-                                );
-
-                                const hasDiscount =
-                                    discountEnabled &&
-                                    discountPercentage > 0;
-
-                                const discountedPrice = hasDiscount
-                                    ? originalPrice * (1 - discountPercentage / 100)
-                                    : originalPrice;
-
-                                const itemTotal = discountedPrice * quantity;
+                                const itemTotal =
+                                    pricing.discountedPrice * quantity;
 
                                 return (
                                     <div
@@ -870,9 +900,11 @@ const Checkout = ({
                                             </p>
 
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                {hasDiscount && (
+                                                {pricing.hasDiscount && (
                                                     <span className="text-sm text-gray-400 line-through">
-                                                        {formatPrice(originalPrice * quantity)}
+                                                        {formatPrice(
+                                                            pricing.originalPrice * quantity
+                                                        )}
                                                     </span>
                                                 )}
 
@@ -881,9 +913,9 @@ const Checkout = ({
                                                 </span>
                                             </div>
 
-                                            {hasDiscount && (
+                                            {pricing.hasDiscount && (
                                                 <p className="mt-1 text-xs font-medium text-green-700">
-                                                    {discountPercentage}% OFF
+                                                    {pricing.discountPercentage}% OFF
                                                 </p>
                                             )}
                                         </div>
@@ -954,8 +986,8 @@ const Checkout = ({
 
                             {couponMessage && (
                                 <p className={`mt-2 text-xs ${couponError
-                                        ? "text-red-600"
-                                        : "text-green-700"
+                                    ? "text-red-600"
+                                    : "text-green-700"
                                     }`}>
                                     {couponMessage}
                                 </p>

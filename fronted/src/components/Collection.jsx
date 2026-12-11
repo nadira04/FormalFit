@@ -59,6 +59,15 @@ const Collection = ({
         return matchesCategory && matchesSearch;
     });
 
+    const getCurrencySymbol = (currency) => {
+        switch (currency) {
+            case "BDT": return "৳";
+            case "EUR": return "€";
+            case "GBP": return "£";
+            default: return "$";
+        }
+    };
+
     const handleAddToCart = (product) => {
         if (typeof onAddToCart !== "function") {
             return;
@@ -126,8 +135,8 @@ const Collection = ({
                         key={item}
                         onClick={() => setCategory(item)}
                         className={`rounded-full border px-4 py-2 text-sm ${category === item
-                                ? "border-black bg-black text-white"
-                                : "border-gray-300 hover:border-pink-500"
+                            ? "border-black bg-black text-white"
+                            : "border-gray-300 hover:border-pink-500"
                             }`}
                     >
                         {item}
@@ -158,6 +167,14 @@ const Collection = ({
                             )
                             : Number(product.stockQuantity || 0) > 0;
 
+                        const discountPercentage = Number(
+                            product.effectiveDiscountPercentage || 0
+                        );
+
+                        const hasDiscount =
+                            discountPercentage > 0 &&
+                            Number(product.discountedPrice) < Number(product.price);
+
                         return (
                             <article
                                 key={product._id}
@@ -168,7 +185,13 @@ const Collection = ({
                                     onClick={() => onProductClick?.(product)}
                                     className="block w-full cursor-pointer text-left"
                                 >
-                                    <div className="aspect-[3/4] bg-gray-100">
+                                    <div className="relative aspect-[3/4] overflow-hidden bg-gray-100">
+                                        {hasDiscount && (
+                                            <span className="absolute left-3 top-3 z-10 rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white">
+                                                {discountPercentage}% OFF
+                                            </span>
+                                        )}
+
                                         <img
                                             src={product.image}
                                             alt={product.name}
@@ -189,9 +212,26 @@ const Collection = ({
                                             {product.description}
                                         </p>
 
-                                        <p className="mt-3 font-semibold">
-                                            ${Number(product.price).toLocaleString()}
-                                        </p>
+                                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                                            {hasDiscount ? (
+                                                <>
+                                                    <span className="font-semibold text-red-600">
+                                                        {getCurrencySymbol(product.currency)}
+                                                        {Number(product.discountedPrice).toFixed(2)}
+                                                    </span>
+
+                                                    <span className="text-sm text-gray-400 line-through">
+                                                        {getCurrencySymbol(product.currency)}
+                                                        {Number(product.price).toFixed(2)}
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <span className="font-semibold">
+                                                    {getCurrencySymbol(product.currency)}
+                                                    {Number(product.price).toLocaleString()}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </button>
 
@@ -209,8 +249,8 @@ const Collection = ({
 
                                     {cartMessages[product._id] && (
                                         <p className={`mt-2 text-center text-xs ${cartMessages[product._id] === "Added to Cart!"
-                                                ? "text-green-600"
-                                                : "text-red-600"
+                                            ? "text-green-600"
+                                            : "text-red-600"
                                             }`}>
                                             {cartMessages[product._id]}
                                         </p>

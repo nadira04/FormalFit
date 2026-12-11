@@ -22,6 +22,26 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
             product.currency === "EUR" ? "€" :
                 product.currency === "GBP" ? "£" : "$";
 
+    const originalPrice = Number(product?.price || 0);
+
+    const discountPercentage = Number(
+        product?.effectiveDiscountPercentage || 0
+    );
+
+    const discountedPrice = Number(
+        product?.discountedPrice ?? originalPrice
+    );
+
+    const hasDiscount =
+        discountPercentage > 0 &&
+        discountedPrice < originalPrice;
+
+    const finalPrice = hasDiscount
+        ? discountedPrice
+        : originalPrice;
+
+    const totalPrice = finalPrice * quantity;
+
     useEffect(() => {
         if (hasSizes) {
             const availableSize = sizes.find(
@@ -101,7 +121,13 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
 
             <div className="grid gap-10 md:grid-cols-2">
 
-                <div className="overflow-hidden bg-gray-100">
+                <div className="relative overflow-hidden bg-gray-100">
+                    {hasDiscount && (
+                        <span className="absolute left-4 top-4 z-10 rounded bg-red-600 px-3 py-2 text-sm font-semibold text-white">
+                            {discountPercentage}% OFF
+                        </span>
+                    )}
+
                     <img
                         src={product.image}
                         alt={product.name}
@@ -119,10 +145,28 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                         {product.name}
                     </h1>
 
-                    <p className="mt-5 text-2xl font-semibold">
-                        {currencySymbol}
-                        {Number(product.price).toLocaleString()}
-                    </p>
+                    <div className="mt-5 flex flex-wrap items-center gap-3">
+                        <p className={`text-2xl font-semibold ${hasDiscount ? "text-red-600" : "text-gray-900"}`}>
+                            {currencySymbol}
+                            {finalPrice.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2
+                            })}
+                        </p>
+
+                        {hasDiscount && (
+                            <>
+                                <span className="text-lg text-gray-400 line-through">
+                                    {currencySymbol}
+                                    {originalPrice.toLocaleString()}
+                                </span>
+
+                                <span className="rounded bg-red-50 px-2 py-1 text-xs font-semibold text-red-600">
+                                    Save {discountPercentage}%
+                                </span>
+                            </>
+                        )}
+                    </div>
 
                     <div className="my-6 border-t border-gray-200" />
 
@@ -150,10 +194,10 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                                             disabled={stock <= 0}
                                             onClick={() => handleSizeChange(item.size)}
                                             className={`min-w-12 rounded-md border px-4 py-3 text-sm transition ${stock <= 0
-                                                    ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through"
-                                                    : isSelected
-                                                        ? "border-black bg-black text-white"
-                                                        : "border-gray-300 hover:border-black"
+                                                ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through"
+                                                : isSelected
+                                                    ? "border-black bg-black text-white"
+                                                    : "border-gray-300 hover:border-black"
                                                 }`}
                                         >
                                             {item.size}
@@ -168,8 +212,8 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                         <h2 className="font-semibold">Availability</h2>
 
                         <p className={`mt-2 text-sm ${availableStock > 0
-                                ? "text-green-600"
-                                : "text-red-600"
+                            ? "text-green-600"
+                            : "text-red-600"
                             }`}>
                             {availableStock > 0
                                 ? `${availableStock} pieces available`
@@ -211,17 +255,29 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                         <div className="flex justify-between text-sm">
                             <span className="text-gray-500">Total Price</span>
 
-                            <span className="text-lg font-semibold">
-                                {currencySymbol}
-                                {(Number(product.price) * quantity).toLocaleString()}
-                            </span>
+                            <div className="text-right">
+                                {hasDiscount && (
+                                    <p className="text-sm text-gray-400 line-through">
+                                        {currencySymbol}
+                                        {(originalPrice * quantity).toLocaleString()}
+                                    </p>
+                                )}
+
+                                <p className="text-lg font-semibold">
+                                    {currencySymbol}
+                                    {totalPrice.toLocaleString(undefined, {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2
+                                    })}
+                                </p>
+                            </div>
                         </div>
                     </div>
 
                     {cartMessage && (
                         <p className={`mt-4 text-sm ${cartMessage.includes("added")
-                                ? "text-green-600"
-                                : "text-red-600"
+                            ? "text-green-600"
+                            : "text-red-600"
                             }`}>
                             {cartMessage}
                         </p>

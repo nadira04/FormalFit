@@ -10,7 +10,6 @@ const validateCouponData = (body) => {
         discountType,
         discountValue,
         minimumOrderAmount,
-        maximumDiscount,
         startDate,
         endDate,
         usageLimit,
@@ -39,13 +38,6 @@ const validateCouponData = (body) => {
     const value = Number(discountValue);
     const minimum = Number(minimumOrderAmount ?? 0);
 
-    const maximum =
-        maximumDiscount === "" ||
-            maximumDiscount === null ||
-            maximumDiscount === undefined
-            ? null
-            : Number(maximumDiscount);
-
     const limit =
         usageLimit === "" ||
             usageLimit === null ||
@@ -66,19 +58,6 @@ const validateCouponData = (body) => {
 
     if (!Number.isFinite(minimum) || minimum < 0) {
         throw new Error("Minimum order amount must be 0 or greater.");
-    }
-
-    if (
-        maximum !== null &&
-        (
-            !Number.isFinite(maximum) ||
-            maximum < 0 ||
-            discountType !== "percentage"
-        )
-    ) {
-        throw new Error(
-            "Maximum discount is only allowed for percentage coupons."
-        );
     }
 
     if (
@@ -103,7 +82,6 @@ const validateCouponData = (body) => {
         discountType,
         discountValue: value,
         minimumOrderAmount: minimum,
-        maximumDiscount: maximum,
         startDate: start,
         endDate: end,
         usageLimit: limit,
@@ -362,16 +340,7 @@ exports.validateCoupon = async (req, res) => {
                 ? amount * coupon.discountValue / 100
                 : coupon.discountValue;
 
-        if (
-            coupon.discountType === "percentage" &&
-            coupon.maximumDiscount !== null
-        ) {
-            discountAmount = Math.min(
-                discountAmount,
-                coupon.maximumDiscount
-            );
-        }
-
+        // Discount cannot exceed the eligible order amount
         discountAmount = Number(
             Math.min(discountAmount, amount).toFixed(2)
         );

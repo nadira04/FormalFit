@@ -326,14 +326,57 @@ function App() {
     showToast("Logged out successfully");
   };
 
+  // Get product discount pricing
+  const getCartProductPricing = (product) => {
+    const originalPrice = Number(product?.price || 0);
+
+    const discountPercentage = Number(
+      product?.effectiveDiscountPercentage ||
+      (product?.discountEnabled ? product?.discountPercentage : 0) ||
+      0
+    );
+
+    const discountedPrice =
+      product?.discountedPrice !== undefined &&
+        product?.discountedPrice !== null
+        ? Number(product.discountedPrice)
+        : Number(
+          (
+            originalPrice *
+            (1 - discountPercentage / 100)
+          ).toFixed(2)
+        );
+
+    const hasDiscount =
+      discountPercentage > 0 &&
+      discountedPrice < originalPrice;
+
+    return {
+      originalPrice,
+      discountedPrice: hasDiscount ? discountedPrice : originalPrice,
+      discountPercentage: hasDiscount ? discountPercentage : 0
+    };
+  };
+
   // Cart calculations
-  const subtotal = cart.reduce(
+  const subtotal = cart.reduce((total, item) => {
+    const pricing = getCartProductPricing(item.product);
+
+    return (
+      total +
+      pricing.discountedPrice * Number(item.quantity || 1)
+    );
+  }, 0);
+
+  const originalSubtotal = cart.reduce(
     (total, item) =>
       total +
       Number(item.product?.price || 0) *
       Number(item.quantity || 1),
     0
   );
+
+  const totalProductDiscount = originalSubtotal - subtotal;
 
   const totalItems = cart.reduce(
     (total, item) => total + Number(item.quantity || 1),
@@ -342,6 +385,7 @@ function App() {
 
   const grandTotal = subtotal + DELIVERY_CHARGE;
 
+  // Shopping Cart UI
   const renderCart = () => {
     return (
       <section className="mx-auto min-h-screen max-w-6xl px-4 py-10 sm:px-8">
@@ -384,6 +428,7 @@ function App() {
               {cart.map((item, index) => {
                 const product = item.product;
                 const quantity = Number(item.quantity || 1);
+                const pricing = getCartProductPricing(product);
 
                 return (
                   <div
@@ -410,13 +455,35 @@ function App() {
                           </p>
                         )}
 
-                        <p className="mt-2 font-semibold">
-                          ${Number(product.price).toFixed(2)}
-                        </p>
+                        {/* Product Price */}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+
+                          {pricing.discountPercentage > 0 ? (
+                            <>
+                              <span className="font-semibold text-gray-400 line-through">
+                                ${pricing.originalPrice.toFixed(2)}
+                              </span>
+
+                              <span className="font-semibold text-green-700">
+                                ${pricing.discountedPrice.toFixed(2)}
+                              </span>
+
+                              <span className="rounded bg-green-100 px-2 py-1 text-xs font-semibold text-green-700">
+                                {pricing.discountPercentage}% OFF
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-semibold">
+                              ${pricing.originalPrice.toFixed(2)}
+                            </span>
+                          )}
+
+                        </div>
                       </div>
 
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
 
+                        {/* Quantity Controls */}
                         <div className="flex items-center rounded-md border border-gray-300">
 
                           <button
@@ -459,11 +526,22 @@ function App() {
 
                         </div>
 
+                        {/* Item Total */}
                         <div className="flex items-center gap-5">
 
-                          <p className="font-semibold">
-                            ${(Number(product.price) * quantity).toFixed(2)}
-                          </p>
+                          <div className="text-right">
+
+                            {pricing.discountPercentage > 0 && (
+                              <p className="text-sm text-gray-400 line-through">
+                                ${(pricing.originalPrice * quantity).toFixed(2)}
+                              </p>
+                            )}
+
+                            <p className="font-semibold text-green-700">
+                              ${(pricing.discountedPrice * quantity).toFixed(2)}
+                            </p>
+
+                          </div>
 
                           <button
                             type="button"
@@ -508,6 +586,18 @@ function App() {
                     ${subtotal.toFixed(2)}
                   </span>
                 </div>
+
+                {totalProductDiscount > 0 && (
+                  <div className="mt-4 flex justify-between text-sm">
+                    <span className="text-green-700">
+                      Product Discount
+                    </span>
+
+                    <span className="font-medium text-green-700">
+                      -${totalProductDiscount.toFixed(2)}
+                    </span>
+                  </div>
+                )}
 
                 <div className="mt-4 flex justify-between text-sm">
                   <span className="text-gray-500">

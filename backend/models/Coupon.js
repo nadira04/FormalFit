@@ -22,26 +22,23 @@ const couponSchema = new mongoose.Schema(
             required: true,
             min: 0
         },
+
         scope: {
             type: String,
             enum: ["all", "category"],
             default: "all",
             required: true
         },
+
         category: {
             type: String,
             trim: true,
             default: null
         },
+
         minimumOrderAmount: {
             type: Number,
             default: 0,
-            min: 0
-        },
-
-        maximumDiscount: {
-            type: Number,
-            default: null,
             min: 0
         },
 
@@ -83,15 +80,20 @@ const couponSchema = new mongoose.Schema(
     }
 );
 
+
 // Validate coupon settings
-couponSchema.pre("validate", function (next) {
+couponSchema.pre("validate", function () {
     if (this.scope === "category" && !this.category) {
-        this.invalidate("category", "Category is required for category coupon");
+        this.invalidate(
+            "category",
+            "Category is required for category coupon"
+        );
     }
 
     if (this.scope === "all") {
         this.category = null;
     }
+
     if (this.discountType === "percentage" && this.discountValue > 100) {
         this.invalidate(
             "discountValue",
@@ -116,19 +118,5 @@ couponSchema.pre("validate", function (next) {
             "End date must be after start date"
         );
     }
-
-    if (
-        this.discountType === "fixed" &&
-        this.maximumDiscount !== null &&
-        this.maximumDiscount !== undefined
-    ) {
-        this.invalidate(
-            "maximumDiscount",
-            "Maximum discount is only applicable to percentage coupons"
-        );
-    }
-
-    next();
 });
-
 module.exports = mongoose.model("Coupon", couponSchema);
