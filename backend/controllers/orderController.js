@@ -675,25 +675,29 @@ exports.createOrder = async (req, res) => {
             }
         }
 
-        const productIds = normalizedItems.map(
-            (item) => item.productId
-        );
+
+        const productIds = [
+            ...new Set(
+                normalizedItems.map((item) => String(item.productId))
+            )
+        ];
 
         const products = await Product.find({
             _id: { $in: productIds }
         });
-
-        if (products.length !== productIds.length) {
-            return res.status(404).json({
-                message: "One or more products could not be found."
-            });
-        }
 
         const productMap = new Map();
 
         for (const product of products) {
             productMap.set(String(product._id), product);
         }
+
+        if (productMap.size !== productIds.length) {
+            return res.status(404).json({
+                message: "One or more products could not be found."
+            });
+        }
+
 
         const now = new Date();
 
