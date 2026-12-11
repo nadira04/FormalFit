@@ -12,6 +12,8 @@ const productRoutes = require("./routes/productRoutes");
 const contactRoutes = require("./routes/contactRoutes");
 const subscriptionRoutes = require("./routes/subscriptionRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const couponRoutes = require("./routes/couponRoutes");
+const discountRoutes = require("./routes/discountRoutes");
 
 const app = express();
 
@@ -28,6 +30,8 @@ app.use("/api/products", productRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/coupons", couponRoutes);
+app.use("/api/discounts", discountRoutes);
 
 app.get("/", (req, res) => {
     res.send("FormalFit Backend is running!");

@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const productSchema = new mongoose.Schema(
@@ -32,6 +33,18 @@ const productSchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true
+        },
+
+        // Product Discount
+        discountEnabled: {
+            type: Boolean,
+            default: false
+        },
+        discountPercentage: {
+            type: Number,
+            default: 0,
+            min: 0,
+            max: 90
         },
 
         hasSizes: {

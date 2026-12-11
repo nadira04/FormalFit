@@ -55,6 +55,13 @@ const Checkout = ({
     const [rewardError, setRewardError] = useState(false);
     const [redeemRewardPoints, setRedeemRewardPoints] = useState(false);
 
+    // Coupon
+    const [couponCode, setCouponCode] = useState("");
+    const [appliedCoupon, setAppliedCoupon] = useState(null);
+    const [couponLoading, setCouponLoading] = useState(false);
+    const [couponMessage, setCouponMessage] = useState("");
+    const [couponError, setCouponError] = useState(false);
+
     const [delivery, setDelivery] = useState({
         fullName: user?.name || "",
         email: user?.email || "",
@@ -135,12 +142,36 @@ const Checkout = ({
         (item) => item.code === countryCode
     ) || countries[0];
 
-    // Calculate subtotal
-    const subtotal = items.reduce((total, item) => {
+    // Calculate original subtotal and product discount
+    const originalSubtotal = items.reduce((total, item) => {
         return total +
             Number(item.product?.price || 0) *
             Number(item.quantity || 1);
     }, 0);
+
+    const productDiscountAmount = items.reduce((total, item) => {
+        const product = item.product;
+        const quantity = Number(item.quantity || 1);
+
+        const enabled = product?.discountEnabled === true;
+        const percentage = Math.min(
+            100,
+            Math.max(0, Number(product?.discountPercentage || 0))
+        );
+
+        if (!enabled || percentage <= 0) {
+            return total;
+        }
+
+        return total +
+            (Number(product.price || 0) * percentage / 100) *
+            quantity;
+    }, 0);
+
+    const discountedSubtotal = Math.max(
+        0,
+        Number((originalSubtotal - productDiscountAmount).toFixed(2))
+    );
 
     const currentPoints = Number(rewardStatus.rewardPoints || 0);
 
@@ -154,18 +185,39 @@ const Checkout = ({
         rewardStatus.isSubscriber &&
         currentPoints >= REQUIRED_REWARD_POINTS;
 
-    // Calculate reward discount
+    // Coupon discount is valid only for the subtotal used during validation
+    const couponIsValid =
+        appliedCoupon &&
+        appliedCoupon.validatedSubtotal === discountedSubtotal;
+
+    const couponDiscountAmount = couponIsValid
+        ? Math.min(
+            discountedSubtotal,
+            Number(appliedCoupon.discountAmount || 0)
+        )
+        : 0;
+
+    // Reward discount is calculated after coupon discount
+    const amountAfterCoupon = Math.max(
+        0,
+        discountedSubtotal - couponDiscountAmount
+    );
+
     const rewardDiscount =
         redeemRewardPoints && canRedeemRewards
             ? Number(
-                (subtotal * REWARD_DISCOUNT_PERCENT / 100).toFixed(2)
+                (amountAfterCoupon * REWARD_DISCOUNT_PERCENT / 100).toFixed(2)
             )
             : 0;
 
     // Delivery charge is not discounted
     const totalAmount = Math.max(
         0,
-        subtotal - rewardDiscount + DELIVERY_CHARGE
+        Number((
+            amountAfterCoupon -
+            rewardDiscount +
+            DELIVERY_CHARGE
+        ).toFixed(2))
     );
 
     const formatPrice = (amount) => {
@@ -240,6 +292,126 @@ const Checkout = ({
         return true;
     };
 
+    // Apply coupon
+    const handleApplyCoupon = async () => {
+        const code = couponCode.trim().toUpperCase();
+
+        if (!code) {
+            setCouponError(true);
+            setCouponMessage("Please enter a coupon code.");
+            return;
+        }
+
+        const token = localStorage.getItem("token");
+
+        if (!token) {
+            showToast("Please login before applying a coupon.", "error");
+            return;
+        }
+
+        setCouponLoading(true);
+        setCouponMessage("");
+        setCouponError(false);
+
+        try {
+            const response = await fetch(
+                `${API_URL}/api/coupons/validate`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        code,
+                        amount: discountedSubtotal
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Invalid or unavailable coupon."
+                );
+            }
+
+            const coupon = data.coupon || data;
+
+            let discountAmount = Number(
+                data.discountAmount ??
+                data.couponDiscountAmount ??
+                coupon.discountAmount ??
+                0
+            );
+
+            // Calculate discount from coupon details if the API
+            // does not return a calculated discount amount.
+            if (!discountAmount) {
+                const discountValue = Number(
+                    coupon.discountValue || 0
+                );
+
+                if (coupon.discountType === "percentage") {
+                    discountAmount =
+                        discountedSubtotal * discountValue / 100;
+
+                    if (
+                        coupon.maximumDiscount !== null &&
+                        coupon.maximumDiscount !== undefined
+                    ) {
+                        discountAmount = Math.min(
+                            discountAmount,
+                            Number(coupon.maximumDiscount)
+                        );
+                    }
+                } else if (coupon.discountType === "fixed") {
+                    discountAmount = discountValue;
+                }
+            }
+
+            discountAmount = Math.min(
+                discountedSubtotal,
+                Math.max(0, discountAmount)
+            );
+
+            if (discountAmount <= 0) {
+                throw new Error(
+                    "This coupon does not provide a valid discount."
+                );
+            }
+
+            setAppliedCoupon({
+                code,
+                discountAmount: Number(discountAmount.toFixed(2)),
+                validatedSubtotal: discountedSubtotal
+            });
+
+            setCouponCode(code);
+            setCouponError(false);
+            setCouponMessage("Coupon applied successfully!");
+
+            showToast("Coupon applied successfully!");
+
+        } catch (error) {
+            setAppliedCoupon(null);
+            setCouponError(true);
+            setCouponMessage(
+                error.message || "Unable to apply coupon."
+            );
+        } finally {
+            setCouponLoading(false);
+        }
+    };
+
+    const handleRemoveCoupon = () => {
+        setAppliedCoupon(null);
+        setCouponCode("");
+        setCouponMessage("Coupon removed.");
+        setCouponError(false);
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -282,6 +454,11 @@ const Checkout = ({
             return;
         }
 
+        if (couponLoading) {
+            showToast("Please wait while coupon is being verified.", "error");
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -306,6 +483,9 @@ const Checkout = ({
                     items: orderItems,
                     delivery: orderDelivery,
                     paymentMethod,
+                    couponCode: couponIsValid
+                        ? appliedCoupon.code
+                        : null,
                     redeemRewardPoints:
                         redeemRewardPoints && canRedeemRewards
                 })
@@ -640,8 +820,28 @@ const Checkout = ({
                             {items.map((item, index) => {
                                 const product = item.product;
                                 const quantity = Number(item.quantity || 1);
-                                const itemTotal =
-                                    Number(product.price) * quantity;
+                                const originalPrice = Number(product.price || 0);
+
+                                const discountEnabled =
+                                    product.discountEnabled === true;
+
+                                const discountPercentage = Math.min(
+                                    100,
+                                    Math.max(
+                                        0,
+                                        Number(product.discountPercentage || 0)
+                                    )
+                                );
+
+                                const hasDiscount =
+                                    discountEnabled &&
+                                    discountPercentage > 0;
+
+                                const discountedPrice = hasDiscount
+                                    ? originalPrice * (1 - discountPercentage / 100)
+                                    : originalPrice;
+
+                                const itemTotal = discountedPrice * quantity;
 
                                 return (
                                     <div
@@ -669,13 +869,97 @@ const Checkout = ({
                                                 Quantity: {quantity}
                                             </p>
 
-                                            <p className="mt-2 font-semibold">
-                                                {formatPrice(itemTotal)}
-                                            </p>
+                                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                                                {hasDiscount && (
+                                                    <span className="text-sm text-gray-400 line-through">
+                                                        {formatPrice(originalPrice * quantity)}
+                                                    </span>
+                                                )}
+
+                                                <span className="font-semibold">
+                                                    {formatPrice(itemTotal)}
+                                                </span>
+                                            </div>
+
+                                            {hasDiscount && (
+                                                <p className="mt-1 text-xs font-medium text-green-700">
+                                                    {discountPercentage}% OFF
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                 );
                             })}
+
+                        </div>
+
+                        {/* Coupon Section */}
+                        <div className="my-6 rounded-lg border border-gray-200 p-4">
+
+                            <h3 className="font-semibold">
+                                Apply Coupon
+                            </h3>
+
+                            {couponIsValid ? (
+                                <div className="mt-3">
+                                    <div className="flex items-center justify-between gap-2 rounded-md bg-green-50 p-3">
+                                        <div>
+                                            <p className="text-sm font-semibold text-green-700">
+                                                {appliedCoupon.code}
+                                            </p>
+
+                                            <p className="mt-1 text-xs text-green-700">
+                                                Coupon applied successfully
+                                            </p>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={handleRemoveCoupon}
+                                            className="text-sm font-medium text-red-600 hover:text-red-800"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="mt-3">
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="text"
+                                            value={couponCode}
+                                            onChange={(e) => {
+                                                setCouponCode(
+                                                    e.target.value.toUpperCase()
+                                                );
+                                                setCouponMessage("");
+                                                setCouponError(false);
+                                            }}
+                                            placeholder="Enter coupon code"
+                                            className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-3 text-sm uppercase outline-none focus:border-black"
+                                            maxLength={40}
+                                        />
+
+                                        <button
+                                            type="button"
+                                            onClick={handleApplyCoupon}
+                                            disabled={couponLoading || !couponCode.trim()}
+                                            className="rounded-md bg-black px-4 py-3 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                                        >
+                                            {couponLoading ? "Applying..." : "Apply"}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {couponMessage && (
+                                <p className={`mt-2 text-xs ${couponError
+                                        ? "text-red-600"
+                                        : "text-green-700"
+                                    }`}>
+                                    {couponMessage}
+                                </p>
+                            )}
 
                         </div>
 
@@ -735,39 +1019,75 @@ const Checkout = ({
 
                         </div>
 
-                        {/* Subtotal */}
-                        <div className="flex justify-between text-sm">
-                            <span className="text-gray-500">
-                                Subtotal
-                            </span>
+                        {/* Price Summary */}
+                        <div className="space-y-4">
 
-                            <span className="font-medium">
-                                {formatPrice(subtotal)}
-                            </span>
-                        </div>
-
-                        {/* Reward Discount */}
-                        {redeemRewardPoints && rewardDiscount > 0 && (
-                            <div className="mt-4 flex justify-between text-sm text-green-700">
-                                <span>
-                                    Reward Discount (10%)
+                            <div className="flex justify-between text-sm">
+                                <span className="text-gray-500">
+                                    Original Subtotal
                                 </span>
 
-                                <span className="font-semibold">
-                                    -{formatPrice(rewardDiscount)}
+                                <span className="font-medium">
+                                    {formatPrice(originalSubtotal)}
                                 </span>
                             </div>
-                        )}
 
-                        {/* Delivery Charge */}
-                        <div className="mt-4 flex justify-between text-sm">
-                            <span className="text-gray-500">
-                                Delivery Charge
-                            </span>
+                            {productDiscountAmount > 0 && (
+                                <div className="flex justify-between text-sm text-green-700">
+                                    <span>
+                                        Product Discount
+                                    </span>
 
-                            <span className="font-medium">
-                                {formatPrice(DELIVERY_CHARGE)}
-                            </span>
+                                    <span className="font-semibold">
+                                        -{formatPrice(productDiscountAmount)}
+                                    </span>
+                                </div>
+                            )}
+
+                            <div className="flex justify-between text-sm">
+                                <span className="text-gray-500">
+                                    Subtotal After Product Discount
+                                </span>
+
+                                <span className="font-medium">
+                                    {formatPrice(discountedSubtotal)}
+                                </span>
+                            </div>
+
+                            {couponIsValid && couponDiscountAmount > 0 && (
+                                <div className="flex justify-between text-sm text-green-700">
+                                    <span>
+                                        Coupon Discount ({appliedCoupon.code})
+                                    </span>
+
+                                    <span className="font-semibold">
+                                        -{formatPrice(couponDiscountAmount)}
+                                    </span>
+                                </div>
+                            )}
+
+                            {redeemRewardPoints && rewardDiscount > 0 && (
+                                <div className="flex justify-between text-sm text-green-700">
+                                    <span>
+                                        Reward Discount (10%)
+                                    </span>
+
+                                    <span className="font-semibold">
+                                        -{formatPrice(rewardDiscount)}
+                                    </span>
+                                </div>
+                            )}
+
+                            <div className="flex justify-between text-sm">
+                                <span className="text-gray-500">
+                                    Delivery Charge
+                                </span>
+
+                                <span className="font-medium">
+                                    {formatPrice(DELIVERY_CHARGE)}
+                                </span>
+                            </div>
+
                         </div>
 
                         <div className="my-5 border-t border-gray-200" />
@@ -784,7 +1104,7 @@ const Checkout = ({
                         {/* Place Order Button */}
                         <button
                             type="submit"
-                            disabled={loading || rewardLoading}
+                            disabled={loading || rewardLoading || couponLoading}
                             className="mt-7 w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
                         >
                             {loading

@@ -20,6 +20,22 @@ const orderItemSchema = new mongoose.Schema({
         required: true,
         min: 0
     },
+    originalPrice: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    discountPercentage: {
+        type: Number,
+        default: 0,
+        min: 0,
+        max: 90
+    },
+    discountSource: {
+        type: String,
+        enum: ["individual", "category", "global", "none"],
+        default: "none"
+    },
     currency: {
         type: String,
         enum: ["USD"],
@@ -56,22 +72,104 @@ const orderSchema = new mongoose.Schema({
     },
 
     delivery: {
-        fullName: { type: String, required: true, trim: true },
-        email: { type: String, required: true, trim: true, lowercase: true },
-        phone: { type: String, required: true, trim: true },
-        address: { type: String, required: true, trim: true },
-        city: { type: String, required: true, trim: true },
-        postalCode: { type: String, default: "", trim: true },
-        country: { type: String, required: true, trim: true }
+        fullName: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        email: {
+            type: String,
+            required: true,
+            trim: true,
+            lowercase: true
+        },
+        phone: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        address: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        city: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        postalCode: {
+            type: String,
+            default: "",
+            trim: true
+        },
+        country: {
+            type: String,
+            required: true,
+            trim: true
+        }
     },
 
+    // Original subtotal before product discounts
     subtotal: {
         type: Number,
         required: true,
         min: 0
     },
 
+    // Total product discount amount
+    productDiscountAmount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    // Coupon information saved with the order
+    coupon: {
+        code: {
+            type: String,
+            default: ""
+        },
+        discountType: {
+            type: String,
+            enum: ["percentage", "fixed", null],
+            default: null
+        },
+        discountValue: {
+            type: Number,
+            default: 0
+        },
+        scope: {
+            type: String,
+            enum: ["all", "category", null],
+            default: null
+        },
+        category: {
+            type: String,
+            default: null,
+            trim: true
+        },
+        eligibleSubtotal: {
+            type: Number,
+            default: 0,
+            min: 0
+        }
+    },
+
+    couponDiscountAmount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    // Reward discount
     discountAmount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
+    rewardDiscountAmount: {
         type: Number,
         default: 0,
         min: 0
@@ -98,10 +196,18 @@ const orderSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
-rewardPointsRestored: {
-    type: Boolean,
-    default: false
-},
+
+    rewardPointsRestored: {
+        type: Boolean,
+        default: false
+    },
+
+    // Coupon usage restoration protection
+    couponUsageRestored: {
+        type: Boolean,
+        default: false
+    },
+
     deliveryCharge: {
         type: Number,
         required: true,
@@ -136,7 +242,13 @@ rewardPointsRestored: {
 
     orderStatus: {
         type: String,
-        enum: ["Pending", "Processing", "Shipped", "Delivered", "Cancelled"],
+        enum: [
+            "Pending",
+            "Processing",
+            "Shipped",
+            "Delivered",
+            "Cancelled"
+        ],
         default: "Pending"
     },
 
@@ -159,6 +271,7 @@ rewardPointsRestored: {
         type: Boolean,
         default: false
     }
+
 }, { timestamps: true });
 
 module.exports = mongoose.model("Order", orderSchema);

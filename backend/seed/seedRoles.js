@@ -30,7 +30,16 @@ const Permissions = [
 
     { name: "contact.view", description: "View contact messages" },
     { name: "contact.update", description: "Update contact message status" },
-    { name: "contact.delete", description: "Delete contact messages" }
+    { name: "contact.delete", description: "Delete contact messages" },
+    { name: "coupon.create", description: "Create coupons" },
+    { name: "coupon.view", description: "View coupons" },
+    { name: "coupon.update", description: "Update coupons" },
+    { name: "coupon.delete", description: "Delete coupons" },
+
+    { name: "discount.create", description: "Create discounts" },
+    { name: "discount.view", description: "View discounts" },
+    { name: "discount.update", description: "Update discounts" },
+    { name: "discount.delete", description: "Delete discounts" }
 ];
 
 async function seedRoles() {
@@ -62,7 +71,16 @@ async function seedRoles() {
                 "product.manage",
                 "order.view",
                 "order.update",
-                "profile.view"
+                "profile.view",
+                "coupon.create",
+                "coupon.view",
+                "coupon.update",
+                "coupon.delete",
+
+                "discount.create",
+                "discount.view",
+                "discount.update",
+                "discount.delete"
             ],
 
             user: [

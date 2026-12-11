@@ -66,6 +66,37 @@ const Dashboard = ({ user, onBack }) => {
     const [roles, setRoles] = useState([]);
     const [permissions, setPermissions] = useState([]);
     const [products, setProducts] = useState([]);
+    const [discounts, setDiscounts] = useState([]);
+    const [coupons, setCoupons] = useState([]);
+    const [discountSaving, setDiscountSaving] = useState(false);
+    const [couponSaving, setCouponSaving] = useState(false);
+
+    const emptyDiscountForm = {
+        id: "",
+        name: "",
+        scope: "all",
+        category: "",
+        discountPercentage: "",
+        startDate: "",
+        endDate: ""
+    };
+
+    const emptyCouponForm = {
+        id: "",
+        code: "",
+        scope: "all",
+        category: "",
+        discountType: "percentage",
+        discountValue: "",
+        minimumOrderAmount: "0",
+        maximumDiscount: "",
+        startDate: "",
+        endDate: "",
+        usageLimit: ""
+    };
+
+    const [discountForm, setDiscountForm] = useState(emptyDiscountForm);
+    const [couponForm, setCouponForm] = useState(emptyCouponForm);
     const [myOrders, setMyOrders] = useState([]);
     const [expandedMonths, setExpandedMonths] = useState({});
     const [expandedYears, setExpandedYears] = useState({});
@@ -150,7 +181,34 @@ const Dashboard = ({ user, onBack }) => {
 
         return data;
     }, [token]);
+    const managementRequest = useCallback(async (path, options = {}) => {
+        const response = await fetch(`${API_URL}/api${path}`, {
+            ...options,
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+                ...(options.headers || {})
+            }
+        });
 
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(data.message || "Request failed");
+        }
+
+        return data;
+    }, [token]);
+
+    const loadDiscounts = useCallback(async () => {
+        const data = await managementRequest("/discounts");
+        setDiscounts(Array.isArray(data) ? data : data.discounts || []);
+    }, [managementRequest]);
+
+    const loadCoupons = useCallback(async () => {
+        const data = await managementRequest("/coupons");
+        setCoupons(Array.isArray(data) ? data : data.coupons || []);
+    }, [managementRequest]);
     const loadProducts = useCallback(async () => {
         const response = await fetch(`${API_URL}/api/products`);
 
@@ -310,9 +368,15 @@ const Dashboard = ({ user, onBack }) => {
                     setSubscriberLoading(false);
                 }
             }
-
             if (isModerator || isAdmin) {
                 await loadProducts();
+            }
+
+            if (isAdmin) {
+                await Promise.all([
+                    loadDiscounts(),
+                    loadCoupons()
+                ]);
             }
 
         } catch (err) {
@@ -321,7 +385,16 @@ const Dashboard = ({ user, onBack }) => {
         } finally {
             setLoading(false);
         }
-    }, [apiRequest, isAdmin, isModerator, loadProducts, loadSubscribers, loadMyOrders]);
+    }, [
+        apiRequest,
+        isAdmin,
+        isModerator,
+        loadProducts,
+        loadSubscribers,
+        loadMyOrders,
+        loadDiscounts,
+        loadCoupons
+    ]);
 
     useEffect(() => {
         loadData();
@@ -770,7 +843,209 @@ const Dashboard = ({ user, onBack }) => {
 
         window.URL.revokeObjectURL(url);
     };
+    const resetDiscountForm = () => {
+        setDiscountForm({ ...emptyDiscountForm });
+    };
 
+    const resetCouponForm = () => {
+        setCouponForm({ ...emptyCouponForm });
+    };
+
+    const saveDiscount = async (event) => {
+        event.preventDefault();
+        setDiscountSaving(true);
+        setError("");
+        setNotice("");
+
+        try {
+            const editing = Boolean(discountForm.id);
+
+            const payload = {
+                name: discountForm.name.trim(),
+                scope: discountForm.scope,
+                category: discountForm.scope === "category"
+                    ? discountForm.category.trim()
+                    : null,
+                discountPercentage: Number(discountForm.discountPercentage),
+                startDate: discountForm.startDate,
+                endDate: discountForm.endDate
+            };
+
+            const result = await managementRequest(
+                editing ? `/discounts/${discountForm.id}` : "/discounts",
+                {
+                    method: editing ? "PUT" : "POST",
+                    body: JSON.stringify(payload)
+                }
+            );
+
+            resetDiscountForm();
+            await loadDiscounts();
+
+            showNotice(result.message || "Discount saved successfully.");
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setDiscountSaving(false);
+        }
+    };
+
+    const editDiscount = (discount) => {
+        setDiscountForm({
+            id: discount._id,
+            name: discount.name || "",
+            scope: discount.scope || "all",
+            category: discount.category || "",
+            discountPercentage: String(discount.discountPercentage ?? ""),
+            startDate: discount.startDate
+                ? new Date(discount.startDate).toISOString().slice(0, 10)
+                : "",
+            endDate: discount.endDate
+                ? new Date(discount.endDate).toISOString().slice(0, 10)
+                : ""
+        });
+
+        setTab("discounts");
+        setError("");
+        setNotice("");
+    };
+
+    const removeDiscount = async (discount) => {
+        if (!window.confirm(`Delete discount "${discount.name}"?`)) return;
+
+        try {
+            const result = await managementRequest(`/discounts/${discount._id}`, {
+                method: "DELETE"
+            });
+
+            await loadDiscounts();
+            showNotice(result.message || "Discount deleted successfully.");
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    const toggleDiscount = async (discount) => {
+        try {
+            const result = await managementRequest(`/discounts/${discount._id}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    isActive: !discount.isActive
+                })
+            });
+
+            await loadDiscounts();
+            showNotice(result.message || "Discount status updated.");
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    const saveCoupon = async (event) => {
+        event.preventDefault();
+        setCouponSaving(true);
+        setError("");
+        setNotice("");
+
+        try {
+            const editing = Boolean(couponForm.id);
+
+            const payload = {
+                code: couponForm.code.trim().toUpperCase(),
+                scope: couponForm.scope,
+                category: couponForm.scope === "category"
+                    ? couponForm.category.trim()
+                    : null,
+                discountType: couponForm.discountType,
+                discountValue: Number(couponForm.discountValue),
+                minimumOrderAmount: Number(couponForm.minimumOrderAmount || 0),
+                maximumDiscount: couponForm.maximumDiscount === ""
+                    ? null
+                    : Number(couponForm.maximumDiscount),
+                startDate: couponForm.startDate,
+                endDate: couponForm.endDate,
+                usageLimit: couponForm.usageLimit === ""
+                    ? null
+                    : Number(couponForm.usageLimit)
+            };
+
+            const result = await managementRequest(
+                editing ? `/coupons/${couponForm.id}` : "/coupons",
+                {
+                    method: editing ? "PUT" : "POST",
+                    body: JSON.stringify(payload)
+                }
+            );
+
+            resetCouponForm();
+            await loadCoupons();
+
+            showNotice(result.message || "Coupon saved successfully.");
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setCouponSaving(false);
+        }
+    };
+
+    const editCoupon = (coupon) => {
+        setCouponForm({
+            id: coupon._id,
+            code: coupon.code || "",
+            scope: coupon.scope || "all",
+            category: coupon.category || "",
+            discountType: coupon.discountType || "percentage",
+            discountValue: String(coupon.discountValue ?? ""),
+            minimumOrderAmount: String(coupon.minimumOrderAmount ?? 0),
+            maximumDiscount: coupon.maximumDiscount == null
+                ? ""
+                : String(coupon.maximumDiscount),
+            startDate: coupon.startDate
+                ? new Date(coupon.startDate).toISOString().slice(0, 10)
+                : "",
+            endDate: coupon.endDate
+                ? new Date(coupon.endDate).toISOString().slice(0, 10)
+                : "",
+            usageLimit: coupon.usageLimit == null
+                ? ""
+                : String(coupon.usageLimit)
+        });
+
+        setTab("coupons");
+        setError("");
+        setNotice("");
+    };
+
+    const removeCoupon = async (coupon) => {
+        if (!window.confirm(`Delete coupon "${coupon.code}"?`)) return;
+
+        try {
+            const result = await managementRequest(`/coupons/${coupon._id}`, {
+                method: "DELETE"
+            });
+
+            await loadCoupons();
+            showNotice(result.message || "Coupon deleted successfully.");
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    const toggleCoupon = async (coupon) => {
+        try {
+            const result = await managementRequest(`/coupons/${coupon._id}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    isActive: !coupon.isActive
+                })
+            });
+
+            await loadCoupons();
+            showNotice(result.message || "Coupon status updated.");
+        } catch (err) {
+            setError(err.message);
+        }
+    };
     const saveProduct = async (event) => {
         event.preventDefault();
         setProductSaving(true);
@@ -919,7 +1194,13 @@ const Dashboard = ({ user, onBack }) => {
     const deleteButtonClass =
         "rounded-md border border-red-600 bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40";
     const sales = stats.salesAnalytics || {};
-
+    const availableCategories = [
+        ...new Set(
+            products
+                .map((product) => product.category?.trim())
+                .filter(Boolean)
+        )
+    ].sort();
     const formatSales = (amount) => {
         return new Intl.NumberFormat("en-US", {
             style: "currency",
@@ -936,6 +1217,8 @@ const Dashboard = ({ user, onBack }) => {
         ["contacts", "Contact Messages"],
         ["subscribers", "Subscribers"],
         ["products", "Products"],
+        ["discounts", "Discounts"],
+        ["coupons", "Coupons"],
         ["orders", "Orders"]
     ];
 
@@ -1468,7 +1751,9 @@ const Dashboard = ({ user, onBack }) => {
                                             ["roles", "Manage Roles"],
                                             ["permissions", "Manage Permissions"],
                                             ["contacts", "Contact Messages"],
-                                            ["subscribers", "Newsletter Subscribers"]
+                                            ["subscribers", "Newsletter Subscribers"],
+                                            ["discounts", "Manage Discounts"],
+                                            ["coupons", "Manage Coupons"]
                                         ].map(([value, label]) => (
                                             <button
                                                 key={value}
@@ -2367,6 +2652,404 @@ const Dashboard = ({ user, onBack }) => {
                                         </table>
                                     </div>
                                 )}
+                            </section>
+                        )}
+                        {tab === "discounts" && (
+                            <section>
+                                <h2 className="mb-5 text-xl font-semibold">
+                                    Discount Management
+                                </h2>
+
+                                <form onSubmit={saveDiscount} className="mb-8 rounded-lg border border-gray-200 p-6">
+                                    <h3 className="mb-5 text-lg font-semibold">
+                                        {discountForm.id ? "Edit Discount" : "Create New Discount"}
+                                    </h3>
+
+                                    <div className="grid gap-5 sm:grid-cols-2">
+                                        <label className="text-sm font-medium">
+                                            Discount Name
+                                            <input
+                                                value={discountForm.name}
+                                                onChange={(e) => setDiscountForm({
+                                                    ...discountForm,
+                                                    name: e.target.value
+                                                })}
+                                                required
+                                                placeholder="e.g. Winter Sale"
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Discount Scope
+                                            <select
+                                                value={discountForm.scope}
+                                                onChange={(e) => setDiscountForm({
+                                                    ...discountForm,
+                                                    scope: e.target.value,
+                                                    category: ""
+                                                })}
+                                                className={inputClass}
+                                            >
+                                                <option value="all">All Products</option>
+                                                <option value="category">Specific Category</option>
+                                            </select>
+                                        </label>
+
+                                        {discountForm.scope === "category" && (
+                                            <label className="text-sm font-medium">
+                                                Category
+                                                <select
+                                                    value={discountForm.category}
+                                                    onChange={(e) => setDiscountForm({
+                                                        ...discountForm,
+                                                        category: e.target.value
+                                                    })}
+                                                    required
+                                                    className={inputClass}
+                                                >
+                                                    <option value="">Select Category</option>
+                                                    {availableCategories.map((category) => (
+                                                        <option key={category} value={category}>
+                                                            {category}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        )}
+
+                                        <label className="text-sm font-medium">
+                                            Discount Percentage
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="90"
+                                                value={discountForm.discountPercentage}
+                                                onChange={(e) => setDiscountForm({
+                                                    ...discountForm,
+                                                    discountPercentage: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Start Date
+                                            <input
+                                                type="date"
+                                                value={discountForm.startDate}
+                                                onChange={(e) => setDiscountForm({
+                                                    ...discountForm,
+                                                    startDate: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            End Date
+                                            <input
+                                                type="date"
+                                                value={discountForm.endDate}
+                                                onChange={(e) => setDiscountForm({
+                                                    ...discountForm,
+                                                    endDate: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="mt-5 flex flex-wrap gap-2">
+                                        <button disabled={discountSaving} className={buttonClass}>
+                                            {discountSaving ? "Saving..." : discountForm.id ? "Update Discount" : "Create Discount"}
+                                        </button>
+
+                                        {discountForm.id && (
+                                            <button type="button" onClick={resetDiscountForm} className={secondaryButtonClass}>
+                                                Cancel
+                                            </button>
+                                        )}
+                                    </div>
+                                </form>
+
+                                <div className="rounded-lg border border-gray-200 p-6">
+                                    <div className="mb-5 flex items-center justify-between gap-3">
+                                        <h3 className="text-lg font-semibold">All Discounts</h3>
+                                        <button onClick={() => loadDiscounts().catch(err => setError(err.message))} className={secondaryButtonClass}>
+                                            Refresh
+                                        </button>
+                                    </div>
+
+                                    {discounts.length === 0 ? (
+                                        <p className="py-6 text-center text-sm text-gray-500">
+                                            No discounts found.
+                                        </p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {discounts.map((discount) => (
+                                                <div key={discount._id} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gray-200 p-4">
+                                                    <div>
+                                                        <h4 className="font-semibold">{discount.name}</h4>
+                                                        <p className="mt-1 text-sm text-gray-500">
+                                                            {discount.scope === "all" ? "All Products" : discount.category}
+                                                            {" • "}{discount.discountPercentage}% OFF
+                                                        </p>
+                                                        <p className="mt-1 text-xs text-gray-500">
+                                                            {new Date(discount.startDate).toLocaleDateString()} – {new Date(discount.endDate).toLocaleDateString()}
+                                                        </p>
+                                                        <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-medium ${discount.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}`}>
+                                                            {discount.isActive ? "Active" : "Inactive"}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="flex flex-wrap gap-2">
+                                                        <button onClick={() => editDiscount(discount)} className={secondaryButtonClass}>Edit</button>
+                                                        <button onClick={() => toggleDiscount(discount)} className={secondaryButtonClass}>
+                                                            {discount.isActive ? "Deactivate" : "Activate"}
+                                                        </button>
+                                                        <button onClick={() => removeDiscount(discount)} className={deleteButtonClass}>Delete</button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </section>
+                        )}
+                        {tab === "coupons" && (
+                            <section>
+                                <h2 className="mb-5 text-xl font-semibold">Coupon Management</h2>
+
+                                <form onSubmit={saveCoupon} className="mb-8 rounded-lg border border-gray-200 p-6">
+                                    <h3 className="mb-5 text-lg font-semibold">
+                                        {couponForm.id ? "Edit Coupon" : "Create New Coupon"}
+                                    </h3>
+
+                                    <div className="grid gap-5 sm:grid-cols-2">
+                                        <label className="text-sm font-medium">
+                                            Coupon Code
+                                            <input
+                                                value={couponForm.code}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    code: e.target.value.toUpperCase()
+                                                })}
+                                                required
+                                                placeholder="e.g. SAVE20"
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Coupon Scope
+                                            <select
+                                                value={couponForm.scope}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    scope: e.target.value,
+                                                    category: ""
+                                                })}
+                                                className={inputClass}
+                                            >
+                                                <option value="all">All Products</option>
+                                                <option value="category">Specific Category</option>
+                                            </select>
+                                        </label>
+
+                                        {couponForm.scope === "category" && (
+                                            <label className="text-sm font-medium">
+                                                Category
+                                                <select
+                                                    value={couponForm.category}
+                                                    onChange={(e) => setCouponForm({
+                                                        ...couponForm,
+                                                        category: e.target.value
+                                                    })}
+                                                    required
+                                                    className={inputClass}
+                                                >
+                                                    <option value="">Select Category</option>
+                                                    {availableCategories.map((category) => (
+                                                        <option key={category} value={category}>
+                                                            {category}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        )}
+
+                                        <label className="text-sm font-medium">
+                                            Discount Type
+                                            <select
+                                                value={couponForm.discountType}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    discountType: e.target.value
+                                                })}
+                                                className={inputClass}
+                                            >
+                                                <option value="percentage">Percentage (%)</option>
+                                                <option value="fixed">Fixed Amount ($)</option>
+                                            </select>
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Discount Value
+                                            <input
+                                                type="number"
+                                                min="0.01"
+                                                step="0.01"
+                                                value={couponForm.discountValue}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    discountValue: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Minimum Order Amount ($)
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                value={couponForm.minimumOrderAmount}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    minimumOrderAmount: e.target.value
+                                                })}
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Maximum Discount ($)
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                value={couponForm.maximumDiscount}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    maximumDiscount: e.target.value
+                                                })}
+                                                placeholder="Leave empty for no limit"
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Usage Limit
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                value={couponForm.usageLimit}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    usageLimit: e.target.value
+                                                })}
+                                                placeholder="Leave empty for unlimited"
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            Start Date
+                                            <input
+                                                type="date"
+                                                value={couponForm.startDate}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    startDate: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+
+                                        <label className="text-sm font-medium">
+                                            End Date
+                                            <input
+                                                type="date"
+                                                value={couponForm.endDate}
+                                                onChange={(e) => setCouponForm({
+                                                    ...couponForm,
+                                                    endDate: e.target.value
+                                                })}
+                                                required
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="mt-5 flex flex-wrap gap-2">
+                                        <button disabled={couponSaving} className={buttonClass}>
+                                            {couponSaving ? "Saving..." : couponForm.id ? "Update Coupon" : "Create Coupon"}
+                                        </button>
+
+                                        {couponForm.id && (
+                                            <button type="button" onClick={resetCouponForm} className={secondaryButtonClass}>
+                                                Cancel
+                                            </button>
+                                        )}
+                                    </div>
+                                </form>
+
+                                <div className="rounded-lg border border-gray-200 p-6">
+                                    <div className="mb-5 flex items-center justify-between gap-3">
+                                        <h3 className="text-lg font-semibold">All Coupons</h3>
+                                        <button onClick={() => loadCoupons().catch(err => setError(err.message))} className={secondaryButtonClass}>
+                                            Refresh
+                                        </button>
+                                    </div>
+
+                                    {coupons.length === 0 ? (
+                                        <p className="py-6 text-center text-sm text-gray-500">
+                                            No coupons found.
+                                        </p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {coupons.map((coupon) => (
+                                                <div key={coupon._id} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gray-200 p-4">
+                                                    <div>
+                                                        <h4 className="font-semibold">{coupon.code}</h4>
+                                                        <p className="mt-1 text-sm text-gray-500">
+                                                            {coupon.scope === "all" ? "All Products" : coupon.category}
+                                                            {" • "}
+                                                            {coupon.discountType === "percentage"
+                                                                ? `${coupon.discountValue}% OFF`
+                                                                : `$${coupon.discountValue} OFF`}
+                                                        </p>
+                                                        <p className="mt-1 text-xs text-gray-500">
+                                                            Minimum: ${coupon.minimumOrderAmount || 0}
+                                                            {" • "}
+                                                            Used: {coupon.usedCount || 0}
+                                                            {coupon.usageLimit ? ` / ${coupon.usageLimit}` : " / Unlimited"}
+                                                        </p>
+                                                        <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-medium ${coupon.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}`}>
+                                                            {coupon.isActive ? "Active" : "Inactive"}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="flex flex-wrap gap-2">
+                                                        <button onClick={() => editCoupon(coupon)} className={secondaryButtonClass}>Edit</button>
+                                                        <button onClick={() => toggleCoupon(coupon)} className={secondaryButtonClass}>
+                                                            {coupon.isActive ? "Deactivate" : "Activate"}
+                                                        </button>
+                                                        <button onClick={() => removeCoupon(coupon)} className={deleteButtonClass}>Delete</button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </section>
                         )}
                         {tab === "orders" && <OrderManagement />}

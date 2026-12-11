@@ -5,6 +5,8 @@ const Product = require("../models/Product");
 const Order = require("../models/Order");
 const User = require("../models/user");
 const Subscriber = require("../models/Subscriber");
+const Coupon = require("../models/Coupon");
+const Discount = require("../models/Discount");
 
 const FRONTEND_URL = (
     process.env.FRONTEND_URL || "https://formal-fit.vercel.app"
@@ -271,6 +273,155 @@ const isNewsletterSubscriber = async (email) => {
     return Boolean(subscriber);
 };
 
+// Individual > Category > Global
+const getEffectiveDiscount = (product, discounts) => {
+    if (
+        product.discountEnabled === true &&
+        Number(product.discountPercentage) > 0
+    ) {
+        return {
+            percentage: Number(product.discountPercentage),
+            source: "individual"
+        };
+    }
+
+    const normalizedCategory = product.category
+        ?.trim()
+        .toLowerCase();
+
+    const categoryDiscount = discounts.find(
+        (discount) =>
+            discount.scope === "category" &&
+            discount.category?.trim().toLowerCase() === normalizedCategory
+    );
+
+    if (categoryDiscount) {
+        return {
+            percentage: Number(categoryDiscount.discountPercentage),
+            source: "category"
+        };
+    }
+
+    const globalDiscount = discounts.find(
+        (discount) => discount.scope === "all"
+    );
+
+    if (globalDiscount) {
+        return {
+            percentage: Number(globalDiscount.discountPercentage),
+            source: "global"
+        };
+    }
+
+    return {
+        percentage: 0,
+        source: "none"
+    };
+};
+
+const calculateCouponDiscount = (coupon, amount) => {
+    let discount = coupon.discountType === "percentage"
+        ? amount * (coupon.discountValue / 100)
+        : coupon.discountValue;
+
+    if (
+        coupon.discountType === "percentage" &&
+        coupon.maximumDiscount != null
+    ) {
+        discount = Math.min(discount, coupon.maximumDiscount);
+    }
+
+    return Number(Math.min(discount, amount).toFixed(2));
+};
+
+const reserveCouponUsage = async (couponId) => {
+    const now = new Date();
+
+    return Coupon.findOneAndUpdate(
+        {
+            _id: couponId,
+            isActive: true,
+            startDate: { $lte: now },
+            endDate: { $gte: now },
+            $or: [
+                { usageLimit: null },
+                { usageLimit: { $exists: false } },
+                {
+                    $expr: {
+                        $lt: ["$usedCount", "$usageLimit"]
+                    }
+                }
+            ]
+        },
+        {
+            $inc: { usedCount: 1 }
+        },
+        { new: true }
+    );
+};
+
+const releaseCouponReservation = async (couponId) => {
+    if (!couponId) return;
+
+    await Coupon.updateOne(
+        {
+            _id: couponId,
+            usedCount: { $gt: 0 }
+        },
+        {
+            $inc: { usedCount: -1 }
+        }
+    );
+};
+
+const restoreCouponUsage = async (order) => {
+    if (
+        !order ||
+        !order.coupon?.code ||
+        order.couponUsageRestored
+    ) {
+        return;
+    }
+
+    const claimedOrder = await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            "coupon.code": { $exists: true, $ne: "" },
+            couponUsageRestored: false
+        },
+        {
+            $set: { couponUsageRestored: true }
+        },
+        { new: true }
+    );
+
+    if (!claimedOrder) return;
+
+    try {
+        await Coupon.updateOne(
+            {
+                code: claimedOrder.coupon.code,
+                usedCount: { $gt: 0 }
+            },
+            {
+                $inc: { usedCount: -1 }
+            }
+        );
+
+        order.couponUsageRestored = true;
+
+    } catch (error) {
+        await Order.updateOne(
+            { _id: claimedOrder._id },
+            {
+                $set: { couponUsageRestored: false }
+            }
+        );
+
+        throw error;
+    }
+};
+
 const restoreRewardPoints = async (order) => {
     if (!order || order.rewardPointsRestored) return;
 
@@ -417,6 +568,8 @@ exports.createOrder = async (req, res) => {
     let reservedItems = [];
     let stockMarkedReserved = false;
     let rewardPointsDeducted = false;
+    let couponReservation = null;
+    let couponReservationTransferred = false;
 
     try {
         const {
@@ -426,7 +579,8 @@ exports.createOrder = async (req, res) => {
             quantity,
             delivery,
             paymentMethod,
-            redeemRewardPoints
+            redeemRewardPoints,
+            couponCode
         } = req.body;
 
         const requestedItems = Array.isArray(items)
@@ -548,8 +702,17 @@ exports.createOrder = async (req, res) => {
             productMap.set(String(product._id), product);
         }
 
+        const now = new Date();
+
+        const activeDiscounts = await Discount.find({
+            isActive: true,
+            startDate: { $lte: now },
+            endDate: { $gte: now }
+        }).sort({ createdAt: -1 });
+
         const orderItems = [];
         let subtotal = 0;
+        let discountedSubtotal = 0;
 
         for (const item of normalizedItems) {
             const product = productMap.get(item.productId);
@@ -615,15 +778,44 @@ exports.createOrder = async (req, res) => {
                 }
             }
 
-            const itemTotal = product.price * item.quantity;
+            const effectiveDiscount = getEffectiveDiscount(
+                product,
+                activeDiscounts
+            );
 
-            subtotal += itemTotal;
+            const discountPercentage = effectiveDiscount.percentage;
+
+            if (
+                !Number.isFinite(discountPercentage) ||
+                discountPercentage < 0 ||
+                discountPercentage > 90
+            ) {
+                return res.status(400).json({
+                    message: `Invalid discount setting for ${product.name}.`
+                });
+            }
+
+            const unitPrice = Number(
+                (
+                    product.price *
+                    (1 - discountPercentage / 100)
+                ).toFixed(2)
+            );
+
+            const originalItemTotal = product.price * item.quantity;
+            const discountedItemTotal = unitPrice * item.quantity;
+
+            subtotal += originalItemTotal;
+            discountedSubtotal += discountedItemTotal;
 
             orderItems.push({
                 product: product._id,
                 name: product.name,
                 image: product.image,
-                price: product.price,
+                originalPrice: product.price,
+                discountPercentage,
+                discountSource: effectiveDiscount.source,
+                price: unitPrice,
                 currency: "USD",
                 quantity: item.quantity,
                 size: item.size
@@ -631,13 +823,112 @@ exports.createOrder = async (req, res) => {
         }
 
         subtotal = Number(subtotal.toFixed(2));
+        discountedSubtotal = Number(discountedSubtotal.toFixed(2));
+
+        const productDiscountAmount = Number(
+            (subtotal - discountedSubtotal).toFixed(2)
+        );
 
         const deliveryCharge = DELIVERY_CHARGE;
         const shouldRedeem = redeemRewardPoints === true;
 
+        let couponDiscountAmount = 0;
+        let couponSnapshot = null;
+        let couponToApply = null;
         let discountAmount = 0;
+        let rewardDiscountAmount = 0;
         let rewardPointsRedeemed = 0;
 
+        // Coupon validation and category-wise eligible subtotal
+        if (couponCode && String(couponCode).trim()) {
+            const normalizedCode = String(couponCode).trim().toUpperCase();
+            const couponNow = new Date();
+
+            const coupon = await Coupon.findOne({
+                code: normalizedCode
+            });
+
+            if (!coupon || !coupon.isActive) {
+                return res.status(400).json({
+                    message: "Invalid or inactive coupon code."
+                });
+            }
+
+            if (
+                couponNow < coupon.startDate ||
+                couponNow > coupon.endDate
+            ) {
+                return res.status(400).json({
+                    message: "This coupon is not currently valid."
+                });
+            }
+
+            if (
+                coupon.usageLimit != null &&
+                coupon.usedCount >= coupon.usageLimit
+            ) {
+                return res.status(400).json({
+                    message: "This coupon usage limit has been reached."
+                });
+            }
+
+            const couponEligibleSubtotal =
+                coupon.scope === "category"
+                    ? orderItems.reduce((total, item) => {
+                        const product = productMap.get(
+                            String(item.product)
+                        );
+
+                        if (
+                            product?.category?.trim().toLowerCase() !==
+                            coupon.category?.trim().toLowerCase()
+                        ) {
+                            return total;
+                        }
+
+                        return total + item.price * item.quantity;
+                    }, 0)
+                    : discountedSubtotal;
+
+            const roundedEligibleSubtotal = Number(
+                couponEligibleSubtotal.toFixed(2)
+            );
+
+            if (roundedEligibleSubtotal <= 0) {
+                return res.status(400).json({
+                    message: "No eligible products found for this coupon."
+                });
+            }
+
+            if (
+                roundedEligibleSubtotal <
+                Number(coupon.minimumOrderAmount || 0)
+            ) {
+                return res.status(400).json({
+                    message: `Minimum order amount for this coupon is $${Number(
+                        coupon.minimumOrderAmount || 0
+                    ).toFixed(2)}.`
+                });
+            }
+
+            couponToApply = coupon;
+
+            couponDiscountAmount = calculateCouponDiscount(
+                coupon,
+                roundedEligibleSubtotal
+            );
+
+            couponSnapshot = {
+                code: coupon.code,
+                discountType: coupon.discountType,
+                discountValue: coupon.discountValue,
+                scope: coupon.scope,
+                category: coupon.category || null,
+                eligibleSubtotal: roundedEligibleSubtotal
+            };
+        }
+
+        // Reward points
         if (shouldRedeem) {
             const user = await User.findById(req.user._id)
                 .select("email");
@@ -678,13 +969,121 @@ exports.createOrder = async (req, res) => {
             rewardPointsDeducted = true;
             rewardPointsRedeemed = 1000;
 
-            discountAmount = Number(
-                (subtotal * 0.10).toFixed(2)
+            const amountAfterCoupon = Number(
+                (discountedSubtotal - couponDiscountAmount).toFixed(2)
             );
+
+            rewardDiscountAmount = Number(
+                (amountAfterCoupon * 0.10).toFixed(2)
+            );
+
+            discountAmount = rewardDiscountAmount;
+        }
+
+        // Reserve coupon usage and recalculate with reserved coupon data
+        if (couponToApply) {
+            const reservedCoupon = await reserveCouponUsage(
+                couponToApply._id
+            );
+
+            if (!reservedCoupon) {
+                if (rewardPointsDeducted) {
+                    await User.updateOne(
+                        { _id: req.user._id },
+                        { $inc: { rewardPoints: 1000 } }
+                    );
+
+                    rewardPointsDeducted = false;
+                }
+
+                return res.status(400).json({
+                    message: "This coupon is no longer available. Please try another coupon."
+                });
+            }
+
+            couponReservation = {
+                _id: reservedCoupon._id,
+                code: reservedCoupon.code
+            };
+
+            const reservedEligibleSubtotal =
+                reservedCoupon.scope === "category"
+                    ? orderItems.reduce((total, item) => {
+                        const product = productMap.get(
+                            String(item.product)
+                        );
+
+                        if (
+                            product?.category?.trim().toLowerCase() !==
+                            reservedCoupon.category?.trim().toLowerCase()
+                        ) {
+                            return total;
+                        }
+
+                        return total + item.price * item.quantity;
+                    }, 0)
+                    : discountedSubtotal;
+
+            const roundedReservedSubtotal = Number(
+                reservedEligibleSubtotal.toFixed(2)
+            );
+
+            if (
+                roundedReservedSubtotal <= 0 ||
+                roundedReservedSubtotal <
+                Number(reservedCoupon.minimumOrderAmount || 0)
+            ) {
+                await releaseCouponReservation(reservedCoupon._id);
+                couponReservation = null;
+
+                if (rewardPointsDeducted) {
+                    await User.updateOne(
+                        { _id: req.user._id },
+                        { $inc: { rewardPoints: 1000 } }
+                    );
+
+                    rewardPointsDeducted = false;
+                }
+
+                return res.status(400).json({
+                    message: "The minimum order amount for this coupon has changed or no eligible products were found."
+                });
+            }
+
+            couponDiscountAmount = calculateCouponDiscount(
+                reservedCoupon,
+                roundedReservedSubtotal
+            );
+
+            couponSnapshot = {
+                code: reservedCoupon.code,
+                discountType: reservedCoupon.discountType,
+                discountValue: reservedCoupon.discountValue,
+                scope: reservedCoupon.scope,
+                category: reservedCoupon.category || null,
+                eligibleSubtotal: roundedReservedSubtotal
+            };
+
+            if (rewardPointsRedeemed === 1000) {
+                const amountAfterCoupon = Number(
+                    (discountedSubtotal - couponDiscountAmount).toFixed(2)
+                );
+
+                rewardDiscountAmount = Number(
+                    (amountAfterCoupon * 0.10).toFixed(2)
+                );
+
+                discountAmount = rewardDiscountAmount;
+            }
         }
 
         const totalAmount = Number(
-            (subtotal - discountAmount + deliveryCharge).toFixed(2)
+            (
+                discountedSubtotal -
+                couponDiscountAmount -
+                rewardDiscountAmount +
+                deliveryCharge
+            ).toFixed(2)
         );
 
         if (
@@ -702,6 +1101,11 @@ exports.createOrder = async (req, res) => {
                 );
 
                 rewardPointsDeducted = false;
+            }
+
+            if (couponReservation) {
+                await releaseCouponReservation(couponReservation._id);
+                couponReservation = null;
             }
 
             return res.status(400).json({
@@ -728,6 +1132,11 @@ exports.createOrder = async (req, res) => {
             },
 
             subtotal,
+            productDiscountAmount,
+            coupon: couponSnapshot,
+            couponDiscountAmount,
+            couponUsageRestored: false,
+            rewardDiscountAmount,
             discountAmount,
             rewardDiscountApplied: rewardPointsRedeemed === 1000,
             rewardPointsRedeemed,
@@ -742,6 +1151,10 @@ exports.createOrder = async (req, res) => {
             tranId
         });
 
+        if (couponReservation) {
+            couponReservationTransferred = true;
+        }
+
         for (const item of order.items) {
             const reservedProduct = await reserveStock({
                 product: item.product,
@@ -754,6 +1167,7 @@ exports.createOrder = async (req, res) => {
                 reservedItems = [];
 
                 await restoreRewardPoints(order);
+                await restoreCouponUsage(order);
 
                 await Order.findByIdAndDelete(order._id);
                 order = null;
@@ -816,10 +1230,12 @@ exports.createOrder = async (req, res) => {
         paymentData.append("cus_email", delivery.email);
         paymentData.append("cus_add1", delivery.address);
         paymentData.append("cus_city", delivery.city);
+
         paymentData.append(
             "cus_postcode",
             delivery.postalCode || "0000"
         );
+
         paymentData.append("cus_country", delivery.country);
         paymentData.append("cus_phone", delivery.phone);
 
@@ -827,10 +1243,12 @@ exports.createOrder = async (req, res) => {
         paymentData.append("ship_name", delivery.fullName);
         paymentData.append("ship_add1", delivery.address);
         paymentData.append("ship_city", delivery.city);
+
         paymentData.append(
             "ship_postcode",
             delivery.postalCode || "0000"
         );
+
         paymentData.append("ship_country", delivery.country);
 
         paymentData.append(
@@ -869,6 +1287,7 @@ exports.createOrder = async (req, res) => {
         ) {
             await restoreOrderStock(order);
             await restoreRewardPoints(order);
+            await restoreCouponUsage(order);
 
             order.paymentStatus = "Failed";
             order.gatewayStatus =
@@ -912,6 +1331,8 @@ exports.createOrder = async (req, res) => {
 
             try {
                 await restoreRewardPoints(order);
+                await restoreCouponUsage(order);
+
                 rewardPointsDeducted = false;
 
             } catch (rewardError) {
@@ -937,6 +1358,7 @@ exports.createOrder = async (req, res) => {
 
             if (order) {
                 try {
+                    await restoreCouponUsage(order);
                     await Order.findByIdAndDelete(order._id);
 
                 } catch (deleteError) {
@@ -966,6 +1388,18 @@ exports.createOrder = async (req, res) => {
                         rewardError.message
                     );
                 }
+            }
+        }
+
+        if (couponReservation && !couponReservationTransferred) {
+            try {
+                await releaseCouponReservation(couponReservation._id);
+
+            } catch (couponError) {
+                console.error(
+                    "Coupon usage rollback error:",
+                    couponError.message
+                );
             }
         }
 
@@ -1023,8 +1457,10 @@ exports.sslSuccess = async (req, res) => {
 
             if (!verification.risky) {
                 order.paymentStatus = "Failed";
+
                 await restoreOrderStock(order);
                 await restoreRewardPoints(order);
+                await restoreCouponUsage(order);
             }
 
             order.valId = val_id;
@@ -1078,6 +1514,7 @@ exports.sslFail = async (req, res) => {
 
             await restoreOrderStock(order);
             await restoreRewardPoints(order);
+            await restoreCouponUsage(order);
 
             await order.save();
         }
@@ -1109,6 +1546,7 @@ exports.sslCancel = async (req, res) => {
 
             await restoreOrderStock(order);
             await restoreRewardPoints(order);
+            await restoreCouponUsage(order);
 
             await order.save();
         }
@@ -1162,8 +1600,10 @@ exports.sslIPN = async (req, res) => {
 
             if (!verification.risky) {
                 order.paymentStatus = "Failed";
+
                 await restoreOrderStock(order);
                 await restoreRewardPoints(order);
+                await restoreCouponUsage(order);
             }
 
             order.valId = val_id;
@@ -1202,6 +1642,7 @@ exports.getRewardStatus = async (req, res) => {
         }
 
         const isSubscriber = await isNewsletterSubscriber(user.email);
+
         const rewardPoints = isSubscriber
             ? user.rewardPoints || 0
             : 0;
@@ -1314,6 +1755,7 @@ exports.updateOrderStatus = async (req, res) => {
 
             await restoreOrderStock(order);
             await restoreRewardPoints(order);
+            await restoreCouponUsage(order);
         }
 
         order.orderStatus = status;
