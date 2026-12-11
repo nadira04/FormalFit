@@ -751,6 +751,7 @@ const createPermission = async (req, res) => {
         }
 
         const normalizedName = name.trim().toLowerCase();
+
         const exists = await Permission.findOne({
             name: normalizedName
         });
@@ -761,15 +762,31 @@ const createPermission = async (req, res) => {
             });
         }
 
+        // Create new permission
         const permission = await Permission.create({
             name: normalizedName,
             description: description.trim()
         });
 
+        // Automatically assign the new permission to Admin
+        const adminRole = await Role.findOneAndUpdate(
+            { name: "admin" },
+            {
+                $addToSet: {
+                    permissions: permission._id
+                }
+            },
+            { new: true }
+        );
+
         res.status(201).json({
-            message: "Permission created successfully",
-            permission
+            message: adminRole
+                ? "Permission created and automatically assigned to Admin"
+                : "Permission created, but Admin role was not found",
+            permission,
+            assignedToAdmin: Boolean(adminRole)
         });
+
     } catch (error) {
         console.error("Create permission error:", error);
 
@@ -779,7 +796,9 @@ const createPermission = async (req, res) => {
             });
         }
 
-        res.status(500).json({ message: "Server error" });
+        res.status(500).json({
+            message: "Server error"
+        });
     }
 };
 
