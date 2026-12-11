@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const discountSchema = new mongoose.Schema(
@@ -44,9 +45,12 @@ const discountSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-discountSchema.pre("validate", function (next) {
+discountSchema.pre("validate", function () {
     if (this.scope === "category" && !this.category) {
-        this.invalidate("category", "Category is required for category discount");
+        this.invalidate(
+            "category",
+            "Category is required for category discount"
+        );
     }
 
     if (this.scope === "all") {
@@ -54,10 +58,11 @@ discountSchema.pre("validate", function (next) {
     }
 
     if (this.startDate && this.endDate && this.endDate <= this.startDate) {
-        this.invalidate("endDate", "End date must be after start date");
+        this.invalidate(
+            "endDate",
+            "End date must be after start date"
+        );
     }
-
-    next();
 });
 
 module.exports = mongoose.model("Discount", discountSchema);
