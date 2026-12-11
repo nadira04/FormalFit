@@ -27,15 +27,23 @@ const Checkout = ({
     showToast,
     onOrderPlaced
 }) => {
+
     const items = orderDetails?.items?.length
         ? orderDetails.items
         : orderDetails?.product
-            ? [{
-                product: orderDetails.product,
-                size: orderDetails.size || null,
-                quantity: orderDetails.quantity || 1
-            }]
+            ? orderDetails.sizes?.length
+                ? orderDetails.sizes.map((item) => ({
+                    product: orderDetails.product,
+                    size: item.size,
+                    quantity: item.quantity
+                }))
+                : [{
+                    product: orderDetails.product,
+                    size: orderDetails.size || null,
+                    quantity: orderDetails.quantity || 1
+                }]
             : [];
+
 
     const [loading, setLoading] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState("COD");

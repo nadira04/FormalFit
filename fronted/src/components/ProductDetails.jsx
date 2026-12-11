@@ -2,20 +2,24 @@
 import React, { useEffect, useState } from "react";
 
 const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
-    const [selectedSize, setSelectedSize] = useState("");
+    const [selectedSizes, setSelectedSizes] = useState({});
     const [quantity, setQuantity] = useState(1);
     const [cartMessage, setCartMessage] = useState("");
 
     const sizes = Array.isArray(product?.sizes) ? product.sizes : [];
     const hasSizes = sizes.length > 0;
 
-    const selectedSizeData = sizes.find(
-        (item) => item.size === selectedSize
-    );
+    const selectedItems = sizes.filter(
+        (item) => Number(selectedSizes[item.size] || 0) > 0
+    ).map((item) => ({
+        size: item.size,
+        quantity: Number(selectedSizes[item.size]),
+        stockQuantity: Number(item.stockQuantity || 0)
+    }));
 
-    const availableStock = hasSizes
-        ? Number(selectedSizeData?.stockQuantity || 0)
-        : Number(product?.stockQuantity || 0);
+    const totalQuantity = hasSizes
+        ? selectedItems.reduce((sum, item) => sum + item.quantity, 0)
+        : quantity;
 
     const currencySymbol =
         product.currency === "BDT" ? "৳" :
@@ -40,43 +44,77 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
         ? discountedPrice
         : originalPrice;
 
-    const totalPrice = finalPrice * quantity;
+    const totalPrice = finalPrice * totalQuantity;
+
+    const totalOriginalPrice = originalPrice * totalQuantity;
+
+    const availableSizes = sizes.filter(
+        (item) => Number(item.stockQuantity || 0) > 0
+    );
+
+    const productStock = Number(product?.stockQuantity || 0);
 
     useEffect(() => {
-        if (hasSizes) {
-            const availableSize = sizes.find(
-                (item) => Number(item.stockQuantity) > 0
-            );
-
-            setSelectedSize(availableSize?.size || "");
-        } else {
-            setSelectedSize("");
-        }
-
+        setSelectedSizes({});
         setQuantity(1);
         setCartMessage("");
     }, [product?._id]);
 
     const handleSizeChange = (size) => {
-        setSelectedSize(size);
-        setQuantity(1);
+        setSelectedSizes((prev) => {
+            const updated = { ...prev };
+
+            if (updated[size]) {
+                delete updated[size];
+            } else {
+                updated[size] = 1;
+            }
+
+            return updated;
+        });
+
+        setCartMessage("");
+    };
+
+    const updateSizeQuantity = (size, newQuantity) => {
+        const sizeData = sizes.find(
+            (item) => item.size === size
+        );
+
+        const stock = Number(sizeData?.stockQuantity || 0);
+
+        setSelectedSizes((prev) => ({
+            ...prev,
+            [size]: Math.max(1, Math.min(stock, newQuantity))
+        }));
+
         setCartMessage("");
     };
 
     const validateSelection = () => {
-        if (hasSizes && !selectedSize) {
-            setCartMessage("Please select an available size.");
+        if (hasSizes && selectedItems.length === 0) {
+            setCartMessage("Please select at least one available size.");
             return false;
         }
 
-        if (availableStock <= 0) {
+        if (!hasSizes && productStock <= 0) {
             setCartMessage("This product is out of stock.");
             return false;
         }
 
-        if (quantity > availableStock) {
+        if (!hasSizes && quantity > productStock) {
             setCartMessage("Selected quantity is not available.");
             return false;
+        }
+
+        for (const item of selectedItems) {
+            if (
+                item.stockQuantity <= 0 ||
+                item.quantity > item.stockQuantity
+            ) {
+                setCartMessage(`${item.size} size quantity is not available.`);
+                return false;
+            }
         }
 
         return true;
@@ -85,12 +123,24 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
     const handleOrder = () => {
         if (!validateSelection()) return;
 
-        onOrderNow({
-            product,
-            size: hasSizes ? selectedSize : null,
-            quantity
-        });
+        if (hasSizes) {
+            onOrderNow({
+                product,
+                sizes: selectedItems.map(({ size, quantity }) => ({
+                    size,
+                    quantity
+                })),
+                quantity: totalQuantity
+            });
+        } else {
+            onOrderNow({
+                product,
+                size: null,
+                quantity
+            });
+        }
     };
+
 
     const handleAddToCart = () => {
         if (!validateSelection()) return;
@@ -100,14 +150,25 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
             return;
         }
 
-        onAddToCart(
-            product,
-            hasSizes ? selectedSize : null,
-            quantity
-        );
+        if (hasSizes) {
+            onAddToCart(
+                product,
+                selectedItems.map((item) => ({
+                    size: item.size,
+                    quantity: item.quantity
+                }))
+            );
+        } else {
+            onAddToCart(product, null, quantity);
+        }
 
         setCartMessage("Product added to your cart!");
     };
+
+
+    const hasSelection = hasSizes
+        ? selectedItems.length > 0
+        : productStock > 0;
 
     return (
         <section className="mx-auto min-h-screen max-w-7xl px-4 py-10 sm:px-8">
@@ -180,21 +241,33 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
 
                     {hasSizes && (
                         <div>
-                            <h2 className="font-semibold">Select Size</h2>
+                            <h2 className="font-semibold">
+                                Select Sizes
+                            </h2>
 
-                            <div className="mt-3 flex flex-wrap gap-3">
+                            <p className="mt-1 text-xs text-gray-500">
+                                You can select multiple sizes.
+                            </p>
+
+                            <div className="mt-4 flex flex-wrap gap-3">
                                 {sizes.map((item) => {
                                     const stock = Number(item.stockQuantity || 0);
-                                    const isSelected = selectedSize === item.size;
+                                    const isSelected = !!selectedSizes[item.size];
+                                    const isOutOfStock = stock <= 0;
 
                                     return (
                                         <button
                                             key={item.size}
                                             type="button"
-                                            disabled={stock <= 0}
+                                            disabled={isOutOfStock}
+                                            title={
+                                                isOutOfStock
+                                                    ? "This size is out of stock"
+                                                    : `Available stock: ${stock}`
+                                            }
                                             onClick={() => handleSizeChange(item.size)}
-                                            className={`min-w-12 rounded-md border px-4 py-3 text-sm transition ${stock <= 0
-                                                ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400 line-through"
+                                            className={`min-w-14 rounded-md border px-4 py-3 text-sm transition ${isOutOfStock
+                                                ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400"
                                                 : isSelected
                                                     ? "border-black bg-black text-white"
                                                     : "border-gray-300 hover:border-black"
@@ -205,51 +278,114 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                                     );
                                 })}
                             </div>
+
+                            {selectedItems.length > 0 && (
+                                <div className="mt-6 space-y-4">
+                                    <h3 className="font-semibold">
+                                        Selected Sizes & Quantity
+                                    </h3>
+
+                                    {selectedItems.map((item) => (
+                                        <div
+                                            key={item.size}
+                                            className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-gray-200 p-4"
+                                        >
+                                            <div>
+                                                <p className="font-semibold">
+                                                    Size {item.size}
+                                                </p>
+                                                <p className="text-xs text-gray-500">
+                                                    {item.stockQuantity} pieces available
+                                                </p>
+                                            </div>
+
+                                            <div className="flex items-center gap-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateSizeQuantity(
+                                                        item.size,
+                                                        item.quantity - 1
+                                                    )}
+                                                    disabled={item.quantity <= 1}
+                                                    className="h-9 w-9 border border-gray-300 disabled:opacity-40"
+                                                >
+                                                    -
+                                                </button>
+
+                                                <span className="min-w-6 text-center">
+                                                    {item.quantity}
+                                                </span>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateSizeQuantity(
+                                                        item.size,
+                                                        item.quantity + 1
+                                                    )}
+                                                    disabled={item.quantity >= item.stockQuantity}
+                                                    className="h-9 w-9 border border-gray-300 disabled:opacity-40"
+                                                >
+                                                    +
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
 
-                    <div className="mt-6">
-                        <h2 className="font-semibold">Availability</h2>
+                    {!hasSizes && (
+                        <div className="mt-6">
+                            <h2 className="font-semibold">Availability</h2>
 
-                        <p className={`mt-2 text-sm ${availableStock > 0
-                            ? "text-green-600"
-                            : "text-red-600"
-                            }`}>
-                            {availableStock > 0
-                                ? `${availableStock} pieces available`
-                                : "Out of Stock"}
-                        </p>
-                    </div>
+                            <p className={`mt-2 text-sm ${productStock > 0 ? "text-green-600" : "text-red-600"
+                                }`}>
+                                {productStock > 0
+                                    ? `${productStock} pieces available`
+                                    : "Out of Stock"}
+                            </p>
 
-                    <div className="mt-6">
-                        <label className="font-semibold">
-                            Quantity
-                        </label>
+                            <div className="mt-6">
+                                <label className="font-semibold">
+                                    Quantity
+                                </label>
 
-                        <div className="mt-3 flex items-center gap-4">
-                            <button
-                                type="button"
-                                onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
-                                disabled={quantity <= 1}
-                                className="h-10 w-10 border border-gray-300 disabled:opacity-40"
-                            >
-                                -
-                            </button>
+                                <div className="mt-3 flex items-center gap-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => setQuantity(prev => Math.max(1, prev - 1))}
+                                        disabled={quantity <= 1}
+                                        className="h-10 w-10 border border-gray-300 disabled:opacity-40"
+                                    >
+                                        -
+                                    </button>
 
-                            <span className="min-w-6 text-center">
-                                {quantity}
-                            </span>
+                                    <span className="min-w-6 text-center">
+                                        {quantity}
+                                    </span>
 
-                            <button
-                                type="button"
-                                onClick={() => setQuantity((prev) => Math.min(availableStock, prev + 1))}
-                                disabled={quantity >= availableStock}
-                                className="h-10 w-10 border border-gray-300 disabled:opacity-40"
-                            >
-                                +
-                            </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setQuantity(prev => Math.min(productStock, prev + 1))}
+                                        disabled={quantity >= productStock}
+                                        className="h-10 w-10 border border-gray-300 disabled:opacity-40"
+                                    >
+                                        +
+                                    </button>
+                                </div>
+                            </div>
                         </div>
-                    </div>
+                    )}
+
+                    {hasSizes && (
+                        <div className="mt-6">
+                            <h2 className="font-semibold">Total Selected Quantity</h2>
+                            <p className="mt-2 text-sm text-gray-600">
+                                {totalQuantity} pieces
+                            </p>
+                        </div>
+                    )}
 
                     <div className="mt-7 border-t border-gray-200 pt-5">
                         <div className="flex justify-between text-sm">
@@ -259,7 +395,7 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                                 {hasDiscount && (
                                     <p className="text-sm text-gray-400 line-through">
                                         {currencySymbol}
-                                        {(originalPrice * quantity).toLocaleString()}
+                                        {totalOriginalPrice.toLocaleString()}
                                     </p>
                                 )}
 
@@ -288,10 +424,7 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                         <button
                             type="button"
                             onClick={handleAddToCart}
-                            disabled={
-                                availableStock <= 0 ||
-                                (hasSizes && !selectedSize)
-                            }
+                            disabled={!hasSelection}
                             className="w-full rounded-md border border-black px-6 py-4 text-sm font-medium text-black transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                             Add to Cart
@@ -300,13 +433,10 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
                         <button
                             type="button"
                             onClick={handleOrder}
-                            disabled={
-                                availableStock <= 0 ||
-                                (hasSizes && !selectedSize)
-                            }
+                            disabled={!hasSelection}
                             className="w-full rounded-md bg-black px-6 py-4 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
                         >
-                            {availableStock <= 0 ? "Out of Stock" : "Order Now"}
+                            {!hasSelection ? "Select Size" : "Order Now"}
                         </button>
 
                     </div>

@@ -104,65 +104,91 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Add product to cart
-  const handleAddToCart = (product, size = null, quantity = 1) => {
+
+  const handleAddToCart = (product, sizeOrItems = null, quantity = 1) => {
     if (!product?._id) {
       showToast("Invalid product.", "error");
       return;
     }
 
-    const requestedQuantity = Number(quantity);
-
-    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
-      showToast("Invalid quantity.", "error");
-      return;
-    }
+    // Support both single size and multiple sizes
+    const requestedItems = Array.isArray(sizeOrItems)
+      ? sizeOrItems
+      : [{
+        size: sizeOrItems,
+        quantity
+      }];
 
     const sizes = Array.isArray(product.sizes) ? product.sizes : [];
 
-    const availableStock = sizes.length > 0
-      ? Number(
-        sizes.find((item) => item.size === size)?.stockQuantity || 0
-      )
-      : Number(product.stockQuantity || 0);
-
     const newCart = [...cart];
 
-    const existingIndex = newCart.findIndex(
-      (item) =>
-        item.product?._id === product._id &&
-        (item.size || null) === (size || null)
-    );
+    for (const requested of requestedItems) {
+      const size = requested.size || null;
+      const requestedQuantity = Number(requested.quantity);
 
-    const existingQuantity = existingIndex !== -1
-      ? Number(newCart[existingIndex].quantity || 0)
-      : 0;
+      if (
+        !Number.isInteger(requestedQuantity) ||
+        requestedQuantity < 1
+      ) {
+        showToast("Invalid quantity.", "error");
+        return;
+      }
 
-    if (existingQuantity + requestedQuantity > availableStock) {
-      showToast(
-        `Only ${Math.max(0, availableStock - existingQuantity)} more pieces available.`,
-        "error"
+      const availableStock = sizes.length > 0
+        ? Number(
+          sizes.find((item) => item.size === size)?.stockQuantity || 0
+        )
+        : Number(product.stockQuantity || 0);
+
+      if (availableStock <= 0) {
+        showToast(
+          size
+            ? `${size} size is out of stock.`
+            : "Product is out of stock.",
+          "error"
+        );
+        return;
+      }
+
+      const existingIndex = newCart.findIndex(
+        (item) =>
+          item.product?._id === product._id &&
+          (item.size || null) === size
       );
-      return;
+
+      const existingQuantity = existingIndex !== -1
+        ? Number(newCart[existingIndex].quantity || 0)
+        : 0;
+
+      if (existingQuantity + requestedQuantity > availableStock) {
+        showToast(
+          `Only ${Math.max(0, availableStock - existingQuantity)} more pieces available for ${size || "this product"}.`,
+          "error"
+        );
+        return;
+      }
+
+      if (existingIndex !== -1) {
+        newCart[existingIndex] = {
+          ...newCart[existingIndex],
+          product,
+          quantity: existingQuantity + requestedQuantity
+        };
+      } else {
+        newCart.push({
+          product,
+          size,
+          quantity: requestedQuantity
+        });
+      }
     }
 
-    if (existingIndex !== -1) {
-      newCart[existingIndex] = {
-        ...newCart[existingIndex],
-        product,
-        quantity: existingQuantity + requestedQuantity
-      };
-    } else {
-      newCart.push({
-        product,
-        size: size || null,
-        quantity: requestedQuantity
-      });
-    }
-
+    // Save all selected sizes together
     saveCart(newCart);
-    showToast("Product added to cart successfully!");
+    showToast("Selected sizes added to cart successfully!");
   };
+
 
   // Remove product from cart
   const handleRemoveFromCart = (index) => {
