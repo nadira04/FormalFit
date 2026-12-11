@@ -59,6 +59,11 @@ const emptyPermissionForm = {
 };
 
 const Dashboard = ({ user, onBack }) => {
+
+    const today = new Date().toLocaleDateString("en-CA", {
+        timeZone: "Asia/Dhaka"
+    });
+
     const [tab, setTab] = useState("overview");
 
     const [stats, setStats] = useState({});
@@ -2732,6 +2737,7 @@ const Dashboard = ({ user, onBack }) => {
                                             <input
                                                 type="date"
                                                 value={discountForm.startDate}
+                                                min={today}
                                                 onChange={(e) => setDiscountForm({
                                                     ...discountForm,
                                                     startDate: e.target.value
