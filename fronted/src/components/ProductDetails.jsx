@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState } from "react";
+import ProductReviews from "./ProductReviews";
 
 const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
     const [selectedSizes, setSelectedSizes] = useState({});
@@ -443,6 +444,7 @@ const ProductDetails = ({ product, onBack, onOrderNow, onAddToCart }) => {
 
                 </div>
             </div>
+            <ProductReviews productId={product._id} />
         </section>
     );
 };

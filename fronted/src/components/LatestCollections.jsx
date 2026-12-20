@@ -188,7 +188,20 @@ const LatestCollections = ({ onProductClick, onAddToCart }) => {
                   </p>
                 </button>
 
-                <div className="flex items-center gap-2 flex-wrap">
+                {/* Product Rating */}
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span className="text-yellow-500 text-sm">★</span>
+
+                  <span className="text-xs font-semibold text-gray-700">
+                    {Number(item.averageRating || 0).toFixed(1)}
+                  </span>
+
+                  <span className="text-xs text-gray-500">
+                    ({item.totalReviews || 0} reviews)
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap mt-2">
                   {hasDiscount ? (
                     <>
                       <span className="text-sm font-semibold text-red-600">

@@ -208,6 +208,17 @@ const Collection = ({
                                             {product.name}
                                         </h2>
 
+
+                                        <div className="mt-2 flex items-center gap-1.5">
+                                            <span className="text-yellow-500">★</span>
+                                            <span className="text-sm font-medium text-gray-700">
+                                                {Number(product.averageRating || 0).toFixed(1)}
+                                            </span>
+                                            <span className="text-xs text-gray-500">
+                                                ({product.totalReviews || 0} reviews)
+                                            </span>
+                                        </div>
+
                                         <p className="mt-2 line-clamp-2 text-sm text-gray-500">
                                             {product.description}
                                         </p>

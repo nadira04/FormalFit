@@ -1,4 +1,4 @@
-
+const Review = require("../models/Review");
 const Product = require("../models/Product");
 const Discount = require("../models/Discount");
 
@@ -162,16 +162,51 @@ const addEffectiveDiscount = (product, discounts) => {
 };
 
 // Get all products
+
+// Get all products
 const getProducts = async (req, res) => {
     try {
-        const [products, discounts] = await Promise.all([
+        const [products, discounts, ratingSummaries] = await Promise.all([
             Product.find().sort({ createdAt: -1 }),
-            getActiveDiscounts()
+            getActiveDiscounts(),
+            Review.aggregate([
+                {
+                    $group: {
+                        _id: "$product",
+                        averageRating: { $avg: "$rating" },
+                        totalReviews: { $sum: 1 }
+                    }
+                }
+            ])
         ]);
 
-        const updatedProducts = products.map((product) =>
-            addEffectiveDiscount(product, discounts)
+        const ratingMap = new Map(
+            ratingSummaries.map((item) => [
+                String(item._id),
+                {
+                    averageRating: Number(item.averageRating.toFixed(1)),
+                    totalReviews: item.totalReviews
+                }
+            ])
         );
+
+        const updatedProducts = products.map((product) => {
+            const updatedProduct = addEffectiveDiscount(
+                product,
+                discounts
+            );
+
+            const rating = ratingMap.get(String(product._id)) || {
+                averageRating: 0,
+                totalReviews: 0
+            };
+
+            return {
+                ...updatedProduct,
+                averageRating: rating.averageRating,
+                totalReviews: rating.totalReviews
+            };
+        });
 
         res.json(updatedProducts);
     } catch (error) {
@@ -182,6 +217,7 @@ const getProducts = async (req, res) => {
         });
     }
 };
+
 
 // Create product
 const createProduct = async (req, res) => {
