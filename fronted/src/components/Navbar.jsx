@@ -2,7 +2,6 @@
 import React, { useState } from "react";
 import {
   FiSearch,
-  FiUser,
   FiShoppingBag,
   FiGrid,
   FiMenu,
@@ -61,8 +60,8 @@ const Navbar = ({
               <button
                 onClick={() => handleNavigate(item.page)}
                 className={`flex flex-col items-center gap-1 hover:text-pink-500 ${currentPage === item.page
-                    ? "text-black"
-                    : "text-gray-600"
+                  ? "text-black"
+                  : "text-gray-600"
                   }`}
               >
                 {item.label}
@@ -94,10 +93,9 @@ const Navbar = ({
 
               <button
                 onClick={onLoginClick}
-                aria-label="Login"
-                className="text-gray-700 hover:text-pink-500"
+                className="text-sm text-gray-700 hover:text-pink-500"
               >
-                <FiUser className="h-5 w-5" />
+                Login
               </button>
 
               <button
@@ -182,8 +180,8 @@ const Navbar = ({
                 key={item.page}
                 onClick={() => handleNavigate(item.page)}
                 className={`text-left text-sm ${currentPage === item.page
-                    ? "font-semibold text-pink-500"
-                    : "text-gray-700"
+                  ? "font-semibold text-pink-500"
+                  : "text-gray-700"
                   }`}
               >
                 {item.label}

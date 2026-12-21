@@ -844,7 +844,7 @@ function App() {
 
       <main>{renderPage()}</main>
 
-      {!showDashboard && <Footer />}
+      {!showDashboard && <Footer onNavigate={navigateTo} />}
 
       {authMode && (
         <AuthModal
